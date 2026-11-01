@@ -1,0 +1,15 @@
+{
+  "name": "restaurant-ims",
+  "productName": "Restaurant IMS",
+  "description": "Restaurant Inventory & Customer Management System",
+  "author": "Restaurant IMS Team",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.0"
+  }
+}
