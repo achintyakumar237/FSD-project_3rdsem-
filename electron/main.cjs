@@ -1,23 +1,107 @@
-// Desktop wrapper: opens the built web page (dist/index.html) in its own window.
-const { app, BrowserWindow, Menu } = require('electron');
+// Desktop wrapper: opens the built web page (dist/index.html) and connects it to PostgreSQL.
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
+const db = require('./db.cjs');
 
 function createWindow() {
-  const win = new BrowserWindow({ width: 1280, height: 820, title: 'Restaurant IMS' });
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    title: 'Restaurant IMS',
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
+  });
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 }
 
+// Tell every window to reload its data (fired by PostgreSQL NOTIFY).
+function broadcastChange() {
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send('rims:changed');
+}
+
+// ---- requests from the screens -------------------------------------------
+const handlers = {
+  snapshot: () => db.api.snapshot(),
+
+  placeOrder: async ({ staffId, customer, items }) => {
+    const orderId = await db.api.placeOrder(staffId, customer, items);
+    const snapshot = await db.api.snapshot();
+    return { order: snapshot.orders.find((o) => o.id === orderId), db: snapshot };
+  },
+
+  updateOrderStatus: async ({ staffId, orderId, status }) => {
+    await db.api.updateOrderStatus(staffId, orderId, status);
+    return db.api.snapshot();
+  },
+
+  resetDemo: async ({ staffId }) => {
+    await db.api.resetDemo(staffId);
+    return db.api.snapshot();
+  },
+};
+
+ipcMain.on('rims:call', async (event, name, args) => {
+  try {
+    if (!handlers[name]) throw new Error(`Unknown request ${name}`);
+    event.returnValue = { ok: true, data: await handlers[name](args || {}) };
+  } catch (err) {
+    event.returnValue = { ok: false, error: friendlyError(err) };
+  }
+});
+
+ipcMain.handle('rims:login', (_event, id, password) => db.api.login(id, password));
+
+function friendlyError(err) {
+  if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', '57P01'].includes(err.code)) {
+    return 'Lost connection to the database. Check that PostgreSQL is running.';
+  }
+  return err.message || String(err);
+}
+
+// ---- start-up: connect before opening any window ---------------------------
+async function connectWithPrompt() {
+  for (;;) {
+    try {
+      await db.connect(app.getPath('userData'), broadcastChange);
+      return true;
+    } catch (err) {
+      const { response } = await dialog.showMessageBox({
+        type: 'error',
+        title: 'Restaurant IMS',
+        message: 'Could not connect to the PostgreSQL database.',
+        detail:
+          `${friendlyError(err)}\n\n` +
+          'Check that PostgreSQL is running, that database/schema.sql has been run, and that ' +
+          'the settings in this file are correct:\n' + db.getConfigPath(),
+        buttons: ['Retry', 'Open settings file', 'Quit'],
+        defaultId: 0,
+        cancelId: 2,
+      });
+      if (response === 1) {
+        await shell.openPath(db.getConfigPath());
+        await dialog.showMessageBox({ message: 'Save the settings file, then click OK to retry.' });
+      } else if (response === 2) {
+        return false;
+      }
+    }
+  }
+}
+
 // "New Window" (Ctrl+N) lets you log in as Receptionist in one window and
-// Kitchen Staff in another; orders sync live between them.
+// Kitchen Staff in another; orders sync live between them (and between PCs).
 Menu.setApplicationMenu(Menu.buildFromTemplate([
   { label: 'File', submenu: [
     { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: createWindow },
+    { label: 'Database Settings…', click: () => shell.openPath(db.getConfigPath()) },
     { role: 'close' },
     { role: 'quit' },
   ] },
   { label: 'View', submenu: [{ role: 'reload' }, { role: 'togglefullscreen' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
 ]));
 
-app.whenReady().then(createWindow);
+app.whenReady().then(async () => {
+  if (await connectWithPrompt()) createWindow();
+  else app.quit();
+});
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+app.on('before-quit', () => { db.close(); });
