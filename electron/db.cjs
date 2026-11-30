@@ -27,7 +27,21 @@ function loadConfig(dir) {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(configPath, JSON.stringify(DEFAULTS, null, 2));
   }
-  config = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(configPath, 'utf8')) };
+  let savedConfig = {};
+  try {
+    savedConfig = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
+  } catch (err) {
+    throw new Error(`Invalid JSON in database settings file: ${configPath}`);
+  }
+  config = {
+    ...DEFAULTS,
+    ...savedConfig,
+    host: process.env.RIMS_DB_HOST || savedConfig.host || DEFAULTS.host,
+    port: Number(process.env.RIMS_DB_PORT || savedConfig.port || DEFAULTS.port),
+    database: process.env.RIMS_DB_NAME || savedConfig.database || DEFAULTS.database,
+    user: process.env.RIMS_DB_USER || savedConfig.user || DEFAULTS.user,
+    password: process.env.RIMS_DB_PASSWORD || savedConfig.password || DEFAULTS.password,
+  };
   return config;
 }
 
@@ -73,6 +87,12 @@ async function one(sql, params) {
 
 const api = {
   login: (id, password) => one('SELECT rims.api_login($1, $2) AS r', [id, password]),
+  signup: (id, name, role, password) =>
+    one('SELECT rims.api_signup($1, $2, $3, $4) AS r', [id, name, role, password]),
+  inventoryManagerSnapshot: (staffId) =>
+    one('SELECT rims.api_inventory_manager_snapshot($1) AS r', [staffId]),
+  updateInventory: (staffId, itemId, quantity) =>
+    one('SELECT rims.api_update_inventory($1, $2, $3) AS r', [staffId, itemId, quantity]),
   snapshot: () => one('SELECT rims.api_snapshot() AS r'),
   placeOrder: (staffId, customer, items) =>
     one('SELECT rims.api_place_order($1, $2, $3::jsonb) AS r', [staffId, customer, JSON.stringify(items)]),

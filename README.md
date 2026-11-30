@@ -21,8 +21,10 @@ inventory and orders now come from PostgreSQL, and the database enforces the rul
 - **inventory_items**: Hot or Cold storage, quantity, unit and low-stock level
 - **orders** and **order_items**: one order has many items (a many-to-many link to inventory)
 - **inventory_log**: audit trail of stock changes
+- **Usage history**: completed orders are grouped by inventory item and calendar day for the last eight weeks; the manager dashboard shows daily usage and means for each weekday
 - **Functions the app calls**: `api_login`, `api_snapshot`, `api_place_order`,
-  `api_update_order_status`, `api_reset_demo`
+  `api_update_order_status`, `api_signup`, `api_inventory_manager_snapshot`,
+  `api_update_inventory`, `api_reset_demo`
 
 The app connects as a restricted user called `rims_app`. That user **can only call
 those functions** and can't read or edit the tables directly, so the rules can't be
@@ -48,12 +50,28 @@ until it asks for the password. Then run:
 CREATE DATABASE restaurant_ims;
 \c restaurant_ims
 \i 'C:/path/to/restaurant-ims-pg/database/schema.sql'
+\i 'C:/path/to/restaurant-ims-pg/database/migrations/001_staff_signup.sql'
+\i 'C:/path/to/restaurant-ims-pg/database/migrations/002_inventory_usage_recommendations.sql'
 ALTER ROLE rims_app PASSWORD 'pick-a-new-password';
 ```
 Use forward slashes `/` in the path.
 
 (In pgAdmin instead: create the database `restaurant_ims`, right-click it, choose
-**Query Tool**, open `schema.sql`, press **F5**, then run the `ALTER ROLE` line.)
+**Query Tool**, open and run `schema.sql`, then open and run
+`database/migrations/001_staff_signup.sql`, then
+`database/migrations/002_inventory_usage_recommendations.sql`, and finally run the
+`ALTER ROLE` line.)
+
+The migrations add data-preserving signup, inventory-manager and stock-usage APIs.
+Existing databases should run `database/migrations/002_inventory_usage_recommendations.sql` after the
+previous `001_staff_signup.sql` migration; do not rerun
+`schema.sql` on a database with real data because it drops and rebuilds the `rims`
+schema.
+
+The recommended stock level is the greater of the configured low-stock level and the
+rounded-up mean usage for the current weekday across its last eight completed occurrences.
+Only completed orders count as usage; manual stock corrections do not. A quantity of zero
+is shown as **Out of stock**.
 
 ### 3. Run the app from source
 Install **Node.js LTS** from nodejs.org. Then in a terminal, inside this folder:
@@ -81,8 +99,21 @@ npm run dist
 The new `Restaurant IMS Setup 1.1.0.exe` appears in the `release` folder.
 
 ### Logins
-- Receptionist: `REC001` / `rec123`
-- Kitchen staff: `KIT001` / `kit123`
+
+From the sign-in screen, choose **Sign Up** to create a
+receptionist, kitchen staff, or the first inventory manager account. Staff IDs
+must be 3-10 letters or numbers and passwords must be at least 8 characters.
+Only one manager may self-register; further manager accounts must be provisioned
+by an administrator. Inventory managers use the separate stock dashboard.
+The sign-in screen can optionally remember a password encrypted with Windows
+secure storage; it fills the login fields on the next launch but never signs in
+automatically.
+
+```sql
+INSERT INTO rims.staff (staff_id, full_name, role, password_hash)
+VALUES ('INV001', 'Inventory Manager', 'manager',
+        crypt('choose-a-strong-password', gen_salt('bf')));
+```
 
 To add a staff member (as the `postgres` user):
 ```sql
@@ -106,5 +137,5 @@ On the other PCs, set `"host"` in `db-config.json` to that PC's IP address.
   check, and rebuild with Vite. The functions in `electron/preload.cjs` (`window.rims.*`)
   are the interface to call.
 - Still to do from the earlier database design: batches with expiry dates and the 30-day
-  rule, the sustainability section, weekly reports, and manager screens. The `manager`
-  role already exists in the database for this.
+  rule, the sustainability section, weekly reports, and AI-based stock forecasting.
+  The current inventory-manager screen handles stock counts and low-stock alerts.

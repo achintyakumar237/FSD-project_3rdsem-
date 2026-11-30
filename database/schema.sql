@@ -8,6 +8,9 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;          -- crypt()/gen_salt() for password hashing
 
 DROP SCHEMA IF EXISTS rims CASCADE;
+DROP TYPE IF EXISTS storage_type CASCADE;
+DROP TYPE IF EXISTS order_status CASCADE;
+DROP TYPE IF EXISTS staff_role CASCADE;
 CREATE SCHEMA rims;
 SET search_path = rims, public;
 
@@ -289,8 +292,7 @@ END $$;
 INSERT INTO staff (staff_id, full_name, role, password_hash) VALUES
     ('REC001', 'Priya Nair',     'receptionist', crypt('rec123', gen_salt('bf'))),
     ('KIT001', 'Chef Arjun Rao', 'kitchen',      crypt('kit123', gen_salt('bf')));
--- The 'manager' role is ready in the database, but the app has no manager
--- screens yet, so don't create a manager login until those exist.
+-- Public signup may create one initial inventory manager; provision additional managers as an administrator.
 
 SELECT seed_demo_data();
 
@@ -306,6 +308,7 @@ BEGIN
         CREATE ROLE rims_app LOGIN PASSWORD 'change_me_rims';
     END IF;
 END $$;
+ALTER ROLE rims_app PASSWORD 'change_me_rims';
 
 REVOKE ALL ON ALL TABLES    IN SCHEMA rims FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA rims FROM PUBLIC;

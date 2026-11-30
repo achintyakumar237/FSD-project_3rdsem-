@@ -1,7 +1,54 @@
 // Desktop wrapper: opens the built web page (dist/index.html) and connects it to PostgreSQL.
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, safeStorage } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const db = require('./db.cjs');
+
+function rememberedLoginPath() {
+  return path.join(app.getPath('userData'), 'remembered-login.json');
+}
+
+function requireSecureStorage() {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('Windows secure password storage is unavailable on this device.');
+  }
+}
+
+function getRememberedLogin() {
+  const file = rememberedLoginPath();
+  if (!fs.existsSync(file)) return null;
+  requireSecureStorage();
+
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!saved || typeof saved.staffId !== 'string' ||
+      typeof saved.encryptedPassword !== 'string' || !saved.encryptedPassword) {
+    throw new Error('Saved sign-in information is invalid. Uncheck Remember password to clear it.');
+  }
+
+  return {
+    staffId: saved.staffId,
+    password: safeStorage.decryptString(Buffer.from(saved.encryptedPassword, 'base64')),
+  };
+}
+
+function saveRememberedLogin({ staffId, password } = {}) {
+  requireSecureStorage();
+  if (typeof staffId !== 'string' || !staffId.trim() ||
+      typeof password !== 'string' || !password) {
+    throw new Error('A Staff ID and password are required to remember this login.');
+  }
+
+  const saved = {
+    staffId: staffId.trim(),
+    encryptedPassword: safeStorage.encryptString(password).toString('base64'),
+  };
+  fs.writeFileSync(rememberedLoginPath(), JSON.stringify(saved), { encoding: 'utf8', mode: 0o600 });
+}
+
+function clearRememberedLogin() {
+  const file = rememberedLoginPath();
+  if (fs.existsSync(file)) fs.unlinkSync(file);
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -49,6 +96,19 @@ ipcMain.on('rims:call', async (event, name, args) => {
 });
 
 ipcMain.handle('rims:login', (_event, id, password) => db.api.login(id, password));
+ipcMain.handle('rims:signup', (_event, { staffId, fullName, role, password } = {}) =>
+  db.api.signup(staffId, fullName, role, password));
+ipcMain.handle('rims:inventory-manager:snapshot', (_event, staffId) =>
+  db.api.inventoryManagerSnapshot(staffId));
+ipcMain.handle('rims:inventory-manager:update', (_event, { staffId, itemId, quantity } = {}) =>
+  db.api.updateInventory(staffId, itemId, quantity));
+ipcMain.handle('rims:remembered-login:get', () => getRememberedLogin());
+ipcMain.handle('rims:remembered-login:check', () => requireSecureStorage());
+ipcMain.handle('rims:remembered-login:save', (_event, credentials) => saveRememberedLogin(credentials));
+ipcMain.handle('rims:remembered-login:clear', () => clearRememberedLogin());
+ipcMain.on('rims:remembered-login:report-error', (event, message) => {
+  event.sender.send('rims:remembered-login:error', String(message || 'Could not update remembered sign-in information.'));
+});
 
 function friendlyError(err) {
   if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', '57P01'].includes(err.code)) {

@@ -1,0 +1,220 @@
+.signup-open {
+  margin-top: 10px;
+}
+
+.signup-dialog {
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(92vh, 760px);
+  overflow: auto;
+  padding: 28px;
+  border: 1px solid #dfe4eb;
+  border-radius: 16px;
+  color: #17233c;
+  background: #fff;
+  box-shadow: 0 24px 80px #101a2d44;
+}
+
+.signup-dialog::backdrop {
+  background: #101a2dcc;
+  backdrop-filter: blur(3px);
+}
+
+.signup-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.signup-heading h2 {
+  margin: 0 0 6px;
+  font-size: 24px;
+}
+
+.signup-eyebrow {
+  margin: 0 0 7px;
+  color: #248a5d;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+
+.signup-description,
+.signup-hint {
+  color: #657087;
+  font-size: 13px;
+}
+
+.signup-description {
+  margin: 0;
+}
+
+.signup-close {
+  width: 36px;
+  height: 36px;
+  border: 1px solid #dfe4eb;
+  border-radius: 9px;
+  background: #fff;
+  color: #17233c;
+  cursor: pointer;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.signup-form {
+  display: grid;
+  gap: 12px;
+}
+
+.signup-form label {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.signup-form input,
+.signup-form select {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid #cbd3df;
+  border-radius: 8px;
+  background: #fff;
+  color: #17233c;
+  font: inherit;
+}
+
+.signup-form input:focus,
+.signup-form select:focus,
+.signup-close:focus-visible,
+.signup-dialog button:focus-visible {
+  outline: 3px solid #27895c66;
+  outline-offset: 2px;
+}
+
+.password-toggle-label {
+  position: relative;
+}
+
+.password-toggle-label input[type="password"],
+.password-toggle-label input[type="text"] {
+  padding-right: 44px;
+}
+
+.login-card .remember-password-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #536078;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.login-card .remember-password-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #27895c;
+}
+
+.login-card .remember-password-message {
+  margin: -4px 0 0;
+  color: #24744d;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.login-card .remember-password-message.is-error {
+  color: #a62e24;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 7px;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #5b6678;
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  background: #f0f3f7;
+  color: #17233c;
+}
+
+.password-toggle:focus-visible {
+  outline: 3px solid #27895c66;
+  outline-offset: 1px;
+}
+
+.password-toggle svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.signup-hint {
+  font-weight: 400;
+}
+
+.signup-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fff0ef;
+  color: #a62e24;
+  font-size: 13px;
+}
+
+.signup-toast {
+  position: fixed;
+  z-index: 10001;
+  top: 20px;
+  right: 20px;
+  width: min(360px, calc(100vw - 40px));
+  padding: 14px 16px;
+  border: 1px solid #b8dfc7;
+  border-radius: 10px;
+  background: #e8f5ed;
+  box-shadow: 0 10px 32px #101a2d24;
+  color: #1d6845;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.signup-toast[hidden] {
+  display: none;
+}
+
+.signup-toast.is-error {
+  border-color: #f0c4bd;
+  background: #fff0ef;
+  color: #a62e24;
+}
+
+.signup-open:hover,
+.signup-close:hover {
+  border-color: #27895c;
+}
+
+@media (max-width: 520px) {
+  .signup-dialog {
+    padding: 22px;
+  }
+}

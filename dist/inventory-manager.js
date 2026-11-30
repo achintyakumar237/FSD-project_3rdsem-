@@ -1,0 +1,379 @@
+(() => {
+  if (!window.rims || typeof window.rims.getSessionUser !== 'function') return;
+
+  const root = document.getElementById('root');
+  let app = null;
+  let unsubscribe = null;
+  let lastSnapshot = null;
+  let loading = false;
+
+  function node(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+  }
+
+  function createApp(user) {
+    app = node('div', 'im-app');
+    app.innerHTML = `
+      <header class="im-header">
+        <a class="im-brand" href="#im-overview">Restaurant IMS</a>
+        <div class="im-user">
+          <span class="im-role">Inventory Manager</span>
+          <span class="im-user-name"></span>
+          <button class="im-signout" type="button">Sign out</button>
+        </div>
+      </header>
+      <nav class="im-nav" aria-label="Inventory manager">
+        <a href="#im-overview">Overview</a>
+        <a href="#im-stock">Stock</a>
+        <a href="#im-usage">Usage history</a>
+        <a href="#im-history">Adjustment history</a>
+      </nav>
+      <main class="im-main" id="im-overview">
+        <div class="im-page-heading">
+          <div>
+            <p class="im-eyebrow">INVENTORY CONTROL</p>
+            <h1>Stock overview</h1>
+            <p class="im-subtitle">Review stock levels and record verified counts.</p>
+          </div>
+          <button class="im-refresh" type="button">Refresh data</button>
+        </div>
+        <div class="im-message" role="status" aria-live="polite" hidden></div>
+        <section class="im-metrics" aria-label="Inventory summary">
+          <article class="im-metric"><span>Items tracked</span><strong class="im-total">—</strong></article>
+          <article class="im-metric"><span>At or below low-stock level</span><strong class="im-low-count">—</strong></article>
+          <article class="im-metric"><span>Out of stock</span><strong class="im-out-count">—</strong></article>
+        </section>
+        <section class="im-section" aria-labelledby="im-low-title">
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow">ATTENTION</p><h2 id="im-low-title">Low-stock alerts</h2></div>
+          </div>
+          <div class="im-low-list"></div>
+        </section>
+        <section class="im-section" id="im-stock" aria-labelledby="im-stock-title">
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow">STOCK COUNTS</p><h2 id="im-stock-title">Inventory items</h2></div>
+          </div>
+          <div class="im-stock-list"></div>
+        </section>
+        <section class="im-section" id="im-usage" aria-labelledby="im-usage-title">
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow">COMPLETED ORDERS</p><h2 id="im-usage-title">Usage history</h2></div>
+            <label class="im-usage-filter">Inventory item
+              <select class="im-usage-select" aria-label="Filter usage history by inventory item"></select>
+            </label>
+          </div>
+          <p class="im-usage-note">Daily usage from completed orders over the past 8 weeks. Manual count corrections are not included.</p>
+          <div class="im-usage-list"></div>
+        </section>
+        <section class="im-section" id="im-history" aria-labelledby="im-history-title">
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow">AUDIT TRAIL</p><h2 id="im-history-title">Recent adjustments</h2></div>
+            <span class="im-history-note">Latest 50 changes</span>
+          </div>
+          <div class="im-history-list"></div>
+        </section>
+      </main>`;
+
+    app.querySelector('.im-user-name').textContent = user.name;
+    app.querySelector('.im-signout').addEventListener('click', () => window.location.reload());
+    app.querySelector('.im-refresh').addEventListener('click', () => refresh().catch(() => {}));
+    app.querySelector('.im-usage-select').addEventListener('change', () => {
+      if (lastSnapshot) renderUsageHistory(lastSnapshot.usageHistory || [], lastSnapshot.inventory || []);
+    });
+    document.body.append(app);
+    unsubscribe = window.rims.onChanged(() => refresh().catch(() => {}));
+  }
+
+  function showMessage(message, isError) {
+    if (!app) return;
+    const element = app.querySelector('.im-message');
+    element.textContent = message;
+    element.classList.toggle('is-error', Boolean(isError));
+    element.hidden = !message;
+  }
+
+  function databaseMessage(error) {
+    const message = error.message || '';
+    if (message.includes('rims.api_inventory_manager_snapshot') ||
+        message.includes('rims.api_update_inventory')) {
+      return 'Database setup is incomplete. Ask the administrator to run database/migrations/001_staff_signup.sql.';
+    }
+    return message || 'Could not load inventory data.';
+  }
+
+  function renderLowStock(items) {
+    const container = app.querySelector('.im-low-list');
+    container.replaceChildren();
+    const lowItems = items.filter((item) => Number(item.qty) <= Number(item.low));
+    app.querySelector('.im-low-count').textContent = String(lowItems.length);
+
+    if (lowItems.length === 0) {
+      container.append(node('p', 'im-empty', 'All items are above their low-stock levels.'));
+      return;
+    }
+
+    lowItems.forEach((item) => {
+      const alert = node('article', 'im-low-item');
+      const details = node('div');
+      const isOut = Number(item.qty) === 0;
+      details.append(
+        node('strong', '', item.name),
+        node('span', 'im-muted', `${item.storage} storage`)
+      );
+      alert.append(
+        details,
+        node('span', 'im-low-quantity', `${isOut ? 'Out of stock' : 'Low stock'} · ${item.qty} ${item.unit} · low at ${item.low}`)
+      );
+      container.append(alert);
+    });
+  }
+
+  function formatQuantity(value) {
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(Number(value) || 0);
+  }
+
+  function renderStock(items, user, weekdayMeans, currentWeekday) {
+    const container = app.querySelector('.im-stock-list');
+    container.replaceChildren();
+    const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const meanByItem = new Map();
+    weekdayMeans.forEach((entry) => {
+      if (!meanByItem.has(entry.itemId)) meanByItem.set(entry.itemId, new Map());
+      meanByItem.get(entry.itemId).set(Number(entry.weekday), {
+        mean: Number(entry.meanUsage),
+        daysWithUsage: Number(entry.daysWithUsage) || 0,
+      });
+    });
+
+    items.forEach((item) => {
+      const isLow = Number(item.qty) <= Number(item.low);
+      const isOut = Number(item.qty) === 0;
+      const weekday = Number.isInteger(currentWeekday) ? currentWeekday : new Date().getDay();
+      const itemMeans = meanByItem.get(item.id) || new Map();
+      const todayUsage = itemMeans.get(weekday) || { mean: 0, daysWithUsage: 0 };
+      const meanToday = todayUsage.mean;
+      const recommended = Math.max(Number(item.low), Math.ceil(meanToday));
+      const card = node('article', `im-stock-card${isLow ? ' is-low' : ''}`);
+      const top = node('div', 'im-stock-top');
+      const title = node('div');
+      title.append(node('h3', '', item.name), node('span', 'im-muted', `${item.storage} storage`));
+      top.append(
+        title,
+        node(
+          'span',
+          `im-stock-badge${isLow ? ' is-low' : ''}${isOut ? ' is-out' : ''}`,
+          isOut ? 'Out of stock' : isLow ? 'Low stock' : 'In stock'
+        )
+      );
+
+      const current = node('p', 'im-current-count', `${item.qty} ${item.unit}`);
+      const form = node('form', 'im-count-form');
+      const label = node('label');
+      label.append(
+        document.createTextNode(`New count (${item.unit})`),
+        (() => {
+          const input = document.createElement('input');
+          input.type = 'number';
+          input.name = 'quantity';
+          input.min = '0';
+          input.step = '1';
+          input.required = true;
+          input.value = String(item.qty);
+          input.setAttribute('aria-label', `New stock count for ${item.name} in ${item.unit}`);
+          return input;
+        })()
+      );
+      const save = node('button', 'im-save', 'Save count');
+      save.type = 'submit';
+      form.append(label, save);
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const quantity = Number(form.elements.quantity.value);
+        if (!Number.isSafeInteger(quantity) || quantity < 0) {
+          showMessage('Enter a whole-number stock count of zero or more.', true);
+          return;
+        }
+
+        save.disabled = true;
+        save.textContent = 'Saving…';
+        try {
+          await window.rims.updateInventory({
+            staffId: user.id,
+            itemId: item.id,
+            quantity,
+          });
+          await refresh();
+          showMessage(`Updated ${item.name} to ${quantity} ${item.unit}.`, false);
+        } catch (error) {
+          showMessage(error.message || `Could not update ${item.name}.`, true);
+        } finally {
+          save.disabled = false;
+          save.textContent = 'Save count';
+        }
+      });
+
+      const weekdayDetails = node('details', 'im-weekday-means');
+      weekdayDetails.append(node('summary', '', 'Mean usage by weekday (last 8 occurrences)'));
+      const weekdayList = node('ul');
+      weekdayNames.forEach((name, day) => {
+        const usage = itemMeans.get(day) || { mean: 0, daysWithUsage: 0 };
+        weekdayList.append(node(
+          'li',
+          '',
+          usage.daysWithUsage
+            ? `${name}: ${formatQuantity(usage.mean)} ${item.unit}/day`
+            : `${name}: no recorded usage`
+        ));
+      });
+      weekdayDetails.append(weekdayList);
+
+      card.append(
+        top,
+        current,
+        node('p', 'im-threshold', `Low-stock level: ${item.low} ${item.unit}`),
+        node('p', 'im-recommended', `Recommended stock level (${weekdayNames[weekday]} mean): ${recommended} ${item.unit}`),
+        node(
+          'p',
+          'im-mean-today',
+          todayUsage.daysWithUsage
+            ? `Mean ${weekdayNames[weekday]} usage: ${formatQuantity(meanToday)} ${item.unit}/day`
+            : `No recorded ${weekdayNames[weekday]} usage; using low-stock level.`
+        ),
+        weekdayDetails,
+        form
+      );
+      container.append(card);
+    });
+  }
+
+  function renderUsageHistory(history, items) {
+    const container = app.querySelector('.im-usage-list');
+    const select = app.querySelector('.im-usage-select');
+    const selected = select.value;
+    select.replaceChildren();
+
+    const allOption = document.createElement('option');
+    allOption.value = 'all';
+    allOption.textContent = 'All items';
+    select.append(allOption);
+    items.forEach((item) => {
+      const option = document.createElement('option');
+      option.value = item.id;
+      option.textContent = item.name;
+      select.append(option);
+    });
+    select.value = items.some((item) => item.id === selected) ? selected : 'all';
+
+    const rows = history.filter((entry) => select.value === 'all' || entry.itemId === select.value);
+    container.replaceChildren();
+    if (rows.length === 0) {
+      container.append(node('p', 'im-empty', 'No completed-order usage is recorded for this selection in the past 8 weeks.'));
+      return;
+    }
+
+    const table = document.createElement('table');
+    table.className = 'im-usage-table';
+    table.innerHTML = '<thead><tr><th scope="col">Item</th><th scope="col">Date</th><th scope="col">Weekday</th><th scope="col">Used</th></tr></thead>';
+    const body = document.createElement('tbody');
+    rows.forEach((entry) => {
+      const row = document.createElement('tr');
+      const date = new Date(`${entry.usageDate}T00:00:00`);
+      const dateCell = node('td', '', Number.isNaN(date.getTime()) ? entry.usageDate : date.toLocaleDateString());
+      const dayCell = node('td', '', Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString(undefined, { weekday: 'long' }));
+      row.append(
+        node('td', '', entry.itemName),
+        dateCell,
+        dayCell,
+        node('td', '', `${formatQuantity(entry.quantity)} ${items.find((item) => item.id === entry.itemId)?.unit || ''}`)
+      );
+      body.append(row);
+    });
+    table.append(body);
+    container.append(table);
+  }
+
+  function renderHistory(history, items) {
+    const container = app.querySelector('.im-history-list');
+    container.replaceChildren();
+    if (history.length === 0) {
+      container.append(node('p', 'im-empty', 'No stock adjustments have been recorded yet.'));
+      return;
+    }
+
+    const units = new Map(items.map((item) => [item.id, item.unit]));
+    history.forEach((entry) => {
+      const row = node('article', 'im-history-row');
+      const details = node('div');
+      details.append(
+        node('strong', '', entry.itemName),
+        node('span', 'im-muted', `${entry.reason.replaceAll('_', ' ')} · ${entry.staffName || 'Staff'}`)
+      );
+      const difference = Number(entry.change);
+      const change = node(
+        'strong',
+        `im-history-change${difference < 0 ? ' is-negative' : ''}`,
+        `${difference > 0 ? '+' : ''}${difference} ${units.get(entry.itemId) || ''}`
+      );
+      const date = new Date(entry.loggedAt);
+      const timestamp = node('time', 'im-muted', Number.isNaN(date.getTime()) ? '' : date.toLocaleString());
+      if (!Number.isNaN(date.getTime())) timestamp.dateTime = date.toISOString();
+      row.append(details, change, timestamp);
+      container.append(row);
+    });
+  }
+
+  function renderSnapshot(snapshot, user) {
+    const items = snapshot.inventory || [];
+    const history = snapshot.history || [];
+    const weekdayMeans = snapshot.weekdayMeans || [];
+    const outOfStock = items.filter((item) => Number(item.qty) === 0).length;
+    app.querySelector('.im-total').textContent = String(items.length);
+    app.querySelector('.im-out-count').textContent = String(outOfStock);
+    renderLowStock(items);
+    renderStock(items, user, weekdayMeans, snapshot.currentWeekday);
+    renderUsageHistory(snapshot.usageHistory || [], items);
+    renderHistory(history, items);
+  }
+
+  async function refresh() {
+    if (!app || loading) return;
+    const user = window.rims.getSessionUser();
+    if (!user || user.role !== 'manager') return;
+    loading = true;
+    try {
+      lastSnapshot = await window.rims.inventoryManagerSnapshot(user.id);
+      renderSnapshot(lastSnapshot, user);
+      if (!app.querySelector('.im-message').classList.contains('is-error')) showMessage('', false);
+    } catch (error) {
+      showMessage(databaseMessage(error), true);
+      throw error;
+    } finally {
+      loading = false;
+    }
+  }
+
+  function sync() {
+    const user = window.rims.getSessionUser();
+    if (user && user.role === 'manager' && !document.querySelector('.login-card')) {
+      if (!app) createApp(user);
+      if (!lastSnapshot) refresh().catch(() => {});
+      if (root) root.style.display = 'none';
+      return;
+    }
+
+    if (app) {
+      if (unsubscribe) unsubscribe();
+      unsubscribe = null;
+      app.remove();
+      app = null;
+      lastSnapshot = null;
+    }
+    if (root) root.style.display = '';
+  }
+
+  new MutationObserver(sync).observe(root, { childList: true, subtree: true });
+  sync();
+})();
