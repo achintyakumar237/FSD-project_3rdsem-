@@ -88,6 +88,8 @@ contextBridge.exposeInMainWorld('rims', {
     get: () => invoke('rims:email-settings:get'),
     save: (form) => invoke('rims:email-settings:save', form),
     test: (form) => invoke('rims:email-settings:test', form),
+    connectGmail: () => invoke('rims:gmail:connect'),
+    disconnectGmail: () => invoke('rims:gmail:disconnect'),
   },
   getRememberedLogin: () => invoke('rims:remembered-login:get'),
   setRememberPassword: async (enabled) => {

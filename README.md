@@ -1,4 +1,4 @@
-# Restaurant IMS 1.3.2
+# Restaurant IMS 1.4.0
 
 Desktop app for a restaurant's inventory and orders, backed by a shared PostgreSQL database.
 
@@ -6,13 +6,13 @@ Version 1.3 keeps the screens of version 1.2 and adds the features from version 
 
 - **Email on every account, and Forgot password.** A 6-digit code is emailed; it works once, for 15 minutes, with 5 tries.
 - **Two-step sign-in for inventory managers.** After the password, a code is emailed to the manager.
-- **More than one inventory manager.** The first manager can sign in at once; later ones wait until a manager approves them.
-- **Staff accounts tab:** approve or decline managers, disable or re-enable any account, set email addresses.
+- **More than one inventory manager.** Every account, managers included, can sign in as soon as it signs up. (Manager approval was removed in 1.4.0 and will come back in a better form later.)
+- **Staff accounts tab:** disable or re-enable any account, set email addresses.
 - **Batches with expiry dates.** Each delivery is a batch. Orders use the batch that expires first.
 - **Items & restock tab:** add, edit and remove items; record deliveries.
 - **Sustainability section** and an **automatic inventory controller** (see below), plus **Close the day**.
 - **Reports:** an end-of-day inventory report and a weekly sustainability report, both printable.
-- **Email settings tab:** set up the account that sends codes, and send a test email.
+- **Email settings tab:** **Connect Gmail** with "Sign in with Google" so codes are sent from the restaurant's own Gmail. No app password and no other email service.
 
 ## Roles
 
@@ -42,7 +42,7 @@ The app checks stock when it starts and every 5 minutes. It moves to the sustain
 ### Option A: the ready-made exe (no Node.js needed)
 
 1. Set up or upgrade the database (below).
-2. Double-click **Restaurant IMS 1.3.2 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
+2. Double-click **Restaurant IMS 1.4.0 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
 3. Sign Up as the inventory manager, then set up email in the app (below).
 
 ### Option B: from source
@@ -73,6 +73,9 @@ Run these files in order in the Query Tool, instead of `schema.sql`:
 4. `database/migrations/006_batches_and_items.sql`
 5. `database/migrations/007_sustainability.sql`
 6. `database/migrations/008_reports.sql`
+7. `database/migrations/009_remove_manager_approval.sql`
+
+Already on 1.3.x? Run only `009_remove_manager_approval.sql`.
 
 Each file runs as one transaction: if one fails, nothing in it is applied, and you can fix the problem and run it again.
 
@@ -85,23 +88,33 @@ After upgrading:
 
 ## Email setup
 
-The app sends codes through an email service that you choose. **Until this is set up, no email is sent at all**: password reset doesn't work, and inventory managers sign in without a code (so the first manager can get in and set it up).
+Codes are sent from the restaurant's own Gmail account. **Until email is set up, no email is sent at all**: password reset doesn't work, and inventory managers sign in without a code (so the first manager can get in and set it up).
 
-### Option 1: Brevo (free, recommended)
-Works with any email address, including a college one, and needs no app password.
+### For the restaurant (the person using the app)
+1. Sign in as an inventory manager and open **Email settings**.
+2. Click **Connect Gmail**. Your browser opens Google's sign-in page.
+3. Sign in to the Google account the restaurant uses (a Gmail address, or a Google Workspace address) and allow **Send email on your behalf**.
+4. Back in the app, click **Send test email**.
 
-1. Sign up at brevo.com (free plan: 300 emails a day). Confirm your email address.
-2. In Brevo, open your account menu → **SMTP & API** → **SMTP** tab → **Generate a new SMTP key**. Copy the key and the **SMTP login** shown there (it looks like `8a1b2c001@smtp-brevo.com`).
-3. In the app, sign in as an inventory manager → **Email settings** → Email service **Brevo**.
-   - Send codes from: the email you signed up to Brevo with
-   - SMTP login and SMTP key: from step 2 (not your Brevo password)
-   - Server `smtp-relay.brevo.com`, port `587` (filled in for you)
-4. Click **Send test email**, then **Save settings**.
+That's all: no app password and no other service. The app can only *send* email; it can't read the mailbox. The connection is saved on that computer, encrypted. To stop it, click **Disconnect**, or remove "Restaurant IMS" at myaccount.google.com/connections.
 
-### Option 2: Gmail
-Only works with a **personal @gmail.com** account. Turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords. If that page says *"The setting you are looking for is not available for your account"*, 2-Step Verification is off, or it's a college/work account whose admin has turned app passwords off. Use Brevo instead.
+### For the developers (once, before giving the app to anyone)
+"Connect Gmail" needs the app to be registered with Google. Without this, the button is greyed out.
 
-The settings are saved on that computer only (the password or key is encrypted with Windows secure storage). If a code doesn't arrive within a minute, check the spam folder.
+1. Go to console.cloud.google.com and create a project (e.g. "Restaurant IMS").
+2. **APIs & Services → Library**: find **Gmail API** and click **Enable**.
+3. **Google Auth Platform** (OAuth consent screen):
+   - **Branding**: app name "Restaurant IMS", a support email and a developer contact email.
+   - **Audience**: choose **External**. While the app is in *Testing*, add the Gmail addresses that may connect under **Test users**.
+   - **Data access → Add or remove scopes**: add `.../auth/gmail.send` (plus `openid` and `email`).
+4. **Clients → Create client → Desktop app**. Copy the **client ID** and **client secret** into `electron/google-client.json`, then build the app (`npm run dist`). For a quick test without rebuilding, put the same two values in `db-config.json` as `"google": { "clientId": "...", "clientSecret": "..." }`.
+
+**Testing vs. selling it:** in *Testing* mode, only the test users you list (up to 100) can connect, Google shows an "unverified app" warning, and each connection expires after 7 days (click Connect Gmail again). Before selling the app, click **Publish app** and submit it for Google's verification. `gmail.send` is a "sensitive" scope, so Google asks for a home page, a privacy policy and a short video of the sign-in; review usually takes a few working days. No paid security assessment is needed because the app never reads email.
+
+Desktop apps can't keep the client secret truly secret; Google knows this, and the sign-in is protected by PKCE instead.
+
+### Other email providers (advanced)
+**Email settings → Use a different email service instead** takes any SMTP server (e.g. a hosting provider's mail, or a personal Gmail with an app password). Sign-in with Outlook/Hotmail accounts isn't built in yet.
 
 **Demo mode (no email):** `"showCodesWithoutEmail": true` in `db-config.json` shows each code inside the app's own sign-in and reset dialogs. **No email is sent in demo mode.** It only applies while email isn't set up.
 
@@ -112,7 +125,7 @@ The settings are saved on that computer only (the password or key is encrypted w
 | Folder | What's in it |
 |---|---|
 | `database/` | PostgreSQL: tables, rules and every operation as `api_` functions (the backend's logic). `migrations/` upgrades an existing database. |
-| `electron/` | The desktop app's backend: `main.cjs` (windows, sessions, the controller timer), `db.cjs` (database connection and the list of allowed requests), `preload.cjs` (the bridge the screens use), `smtp.cjs` and `mailer.cjs` (sending codes). |
+| `electron/` | The desktop app's backend: `main.cjs` (windows, sessions, the controller timer), `db.cjs` (database connection and the list of allowed requests), `preload.cjs` (the bridge the screens use), `mailer.cjs` (sending codes), `google-mail.cjs` (Connect Gmail and the Gmail API), `smtp.cjs` (other email providers), `google-client.json` (the app's Google client ID). |
 | `dist/` | The frontend: the receptionist and kitchen screens (`assets/`), and the added screens: `signup.js`, `password-reset.js`, `two-step.js`, `inventory-manager.js`. |
 
 ## Fixing accounts by hand (pgAdmin)
@@ -121,10 +134,10 @@ In pgAdmin, select the `restaurant_ims` database and open the Query Tool.
 
 ```sql
 -- See every account and its status
-SELECT staff_id, full_name, role, email, is_active, pending_approval FROM rims.staff ORDER BY role, staff_id;
+SELECT staff_id, full_name, role, email, is_active FROM rims.staff ORDER BY role, staff_id;
 
--- Approve a manager who is waiting (replace INV002)
-UPDATE rims.staff SET is_active = TRUE, pending_approval = FALSE WHERE staff_id = 'INV002';
+-- Re-enable a disabled account (replace INV002)
+UPDATE rims.staff SET is_active = TRUE WHERE staff_id = 'INV002';
 
 -- Remove an account made by mistake (works only if it hasn't recorded orders or stock changes yet)
 DELETE FROM rims.staff WHERE staff_id = 'INV002';
@@ -137,3 +150,4 @@ DELETE FROM rims.staff WHERE staff_id = 'INV002';
 - **Reset demo data** wipes the shared database for everyone.
 - Dates follow the computer's time zone. All computers sharing one database should use the same time zone.
 - Removing an item writes off its remaining stock. Its history stays in reports.
+- Anyone at the sign-in screen can create an inventory manager account (approval was removed for now).

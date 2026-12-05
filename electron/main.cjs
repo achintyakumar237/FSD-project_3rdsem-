@@ -3,7 +3,8 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, shell, safeStorage } = requir
 const fs = require('fs');
 const path = require('path');
 const db = require('./db.cjs');
-const { sendCode, sendTest, isConfigured } = require('./mailer.cjs');
+const { sendCode, sendTest, isConfigured, smtpConfigured } = require('./mailer.cjs');
+const gmail = require('./google-mail.cjs');
 
 function rememberedLoginPath() {
   return path.join(app.getPath('userData'), 'remembered-login.json');
@@ -130,7 +131,7 @@ ipcMain.handle('rims:login', async (event, id, password) => {
   if (result && result.twoFactor) {
     const { challengeId, email, name, code } = result.twoFactor;
     const config = db.getConfig();
-    if (!isConfigured(config.smtp) && !config.showCodesWithoutEmail) {
+    if (!isConfigured(config) && !config.showCodesWithoutEmail) {
       // Email isn't set up yet, so a code can't be delivered. Let the manager in (so they can
       // set up email); the dashboard shows a warning until it is.
       const user = await db.api.verifyLoginCode(challengeId, code);
@@ -203,11 +204,15 @@ function readSmtpForm(form = {}, current = {}) {
 }
 ipcMain.handle('rims:email-settings:get', (event) => {
   requireManager(event);
-  const { smtp, showCodesWithoutEmail } = db.getConfig();
+  const config = db.getConfig();
+  const { smtp, gmail: g, showCodesWithoutEmail } = config;
   return {
     host: smtp.host, port: smtp.port, user: smtp.user, from: smtp.from,
     hasPassword: Boolean(smtp.pass || smtp.passEncrypted),
-    configured: isConfigured(smtp), demoMode: Boolean(showCodesWithoutEmail),
+    smtpConfigured: smtpConfigured(smtp),
+    gmailEmail: g.email || '',
+    googleAvailable: Boolean(gmail.clientSettings(config).clientId),
+    configured: isConfigured(config), demoMode: Boolean(showCodesWithoutEmail),
   };
 });
 ipcMain.handle('rims:email-settings:save', (event, form) => {
@@ -215,12 +220,48 @@ ipcMain.handle('rims:email-settings:save', (event, form) => {
   db.saveSmtp(readSmtpForm(form, db.getConfig().smtp));
   return { ok: true };
 });
-ipcMain.handle('rims:email-settings:test', async (event, form) => {
+// Test email: through the connected Gmail (mode "gmail"), or through the SMTP details in the form
+ipcMain.handle('rims:email-settings:test', async (event, form = {}) => {
   const user = requireManager(event);
-  const smtp = readSmtpForm(form, db.getConfig().smtp);
-  const to = String(form?.to || '').trim() || smtp.from || smtp.user;
-  await sendTest(smtp, to);
+  const config = db.getConfig();
+  if (form.mode === 'gmail') {
+    if (!config.gmail.email) throw new Error('Connect Gmail first.');
+    const to = String(form.to || '').trim() || config.gmail.email;
+    await sendTest(config, to);
+    return { sentTo: to };
+  }
+  const smtp = readSmtpForm(form, config.smtp);
+  const to = String(form.to || '').trim() || smtp.from || smtp.user || user.email;
+  await sendTest({ ...config, gmail: {}, smtp }, to);
   return { sentTo: to };
+});
+// Connect Gmail: opens Google's sign-in in the browser; the token is kept encrypted on this computer
+let gmailConnecting = false;
+ipcMain.handle('rims:gmail:connect', async (event) => {
+  requireManager(event);
+  if (gmailConnecting) throw new Error('Google sign-in is already open in your browser. Finish it there, or wait 5 minutes and try again.');
+  gmailConnecting = true;
+  try {
+    const { email, refreshToken } = await gmail.connect(db.getConfig(), (url) => shell.openExternal(url));
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows secure storage is not available, so the Gmail connection cannot be saved safely.');
+    const old = db.getConfig().gmail;
+    db.saveConfigPart('gmail', { email, refreshTokenEncrypted: safeStorage.encryptString(refreshToken).toString('base64') });
+    if (old.refreshTokenEncrypted && old.email && old.email !== email) {
+      try { gmail.revoke(safeStorage.decryptString(Buffer.from(old.refreshTokenEncrypted, 'base64'))); } catch { /* ignore */ }
+    }
+    return { email };
+  } finally {
+    gmailConnecting = false;
+  }
+});
+ipcMain.handle('rims:gmail:disconnect', async (event) => {
+  requireManager(event);
+  const old = db.getConfig().gmail;
+  db.saveConfigPart('gmail', { email: '', refreshTokenEncrypted: '' });
+  if (old.refreshTokenEncrypted) {
+    try { await gmail.revoke(safeStorage.decryptString(Buffer.from(old.refreshTokenEncrypted, 'base64'))); } catch { /* ignore */ }
+  }
+  return { ok: true };
 });
 ipcMain.handle('rims:password-reset:confirm', async (_event, { login, code, password } = {}) => {
   const result = await db.api.resetPassword(String(login || ''), String(code || ''), String(password || ''));

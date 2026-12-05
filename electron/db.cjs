@@ -15,6 +15,8 @@ const DEFAULTS = {
   smtp: { host: '', port: 465, secure: true, user: '', pass: '', from: '' },
   // Demo only: with no email set up, show codes in a pop-up instead of emailing them.
   showCodesWithoutEmail: false,
+  // Set by "Connect Gmail" in the app (token encrypted with Windows secure storage)
+  gmail: { email: '', refreshTokenEncrypted: '' },
 };
 
 let pool = null;
@@ -47,6 +49,8 @@ function loadConfig(dir) {
     password: process.env.RIMS_DB_PASSWORD || savedConfig.password || DEFAULTS.password,
     smtp: { ...DEFAULTS.smtp, ...(savedConfig.smtp || {}) },
     showCodesWithoutEmail: Boolean(savedConfig.showCodesWithoutEmail),
+    gmail: { ...DEFAULTS.gmail, ...(savedConfig.gmail || {}) },
+    google: savedConfig.google || {},
   };
   // Add settings that are new in this version to the file, keeping the user's values
   if (!savedConfig.smtp || savedConfig.showCodesWithoutEmail === undefined) {
@@ -57,15 +61,16 @@ function loadConfig(dir) {
   return config;
 }
 
-// Saves the email (smtp) settings into db-config.json, keeping everything else in the file
-function saveSmtp(smtp) {
+// Saves one part of the settings ("smtp" or "gmail") into db-config.json, keeping the rest
+function saveConfigPart(key, value) {
   let saved = {};
   try { saved = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '')); } catch { /* rewrite */ }
-  saved.smtp = smtp;
+  saved[key] = value;
   fs.writeFileSync(configPath, JSON.stringify(saved, null, 2));
-  config.smtp = { ...DEFAULTS.smtp, ...smtp };
-  return config.smtp;
+  config[key] = { ...DEFAULTS[key], ...value };
+  return config[key];
 }
+const saveSmtp = (smtp) => saveConfigPart('smtp', smtp);
 
 function connectionSettings() {
   const { host, port, database, user, password } = config;
@@ -181,4 +186,4 @@ async function close() {
   if (pool) await pool.end().catch(() => {});
 }
 
-module.exports = { connect, close, api, managerRequest, runController, saveSmtp, MANAGER_REQUESTS, getConfig: () => config, getConfigPath: () => configPath };
+module.exports = { connect, close, api, managerRequest, runController, saveSmtp, saveConfigPart, MANAGER_REQUESTS, getConfig: () => config, getConfigPath: () => configPath };

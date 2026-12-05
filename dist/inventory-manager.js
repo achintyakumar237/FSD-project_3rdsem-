@@ -36,7 +36,7 @@
         <a href="#" data-tab="usage">Usage history</a>
         <a href="#" data-tab="history">Adjustment history</a>
         <a href="#" data-tab="email">Email settings <span class="im-nav-count" data-count="email" hidden>!</span></a>
-        <a href="#" data-tab="staff">Staff accounts <span class="im-nav-count" data-count="staff" hidden></span></a>
+        <a href="#" data-tab="staff">Staff accounts</a>
       </nav>
       <main class="im-main" id="im-overview">
         <div class="im-page-heading">
@@ -49,7 +49,6 @@
         </div>
         <div class="im-message" role="status" aria-live="polite" hidden></div>
         <div class="im-tab" data-tab="overview">
-        <p class="im-notice im-pending-notice" hidden></p>
         <p class="im-notice im-email-notice" hidden>Email isn't set up, so no codes can be sent: password reset doesn't work and managers sign in without a code. Open Email settings to fix this.</p>
         <section class="im-metrics" aria-label="Inventory summary">
           <article class="im-metric"><span>Items tracked</span><strong class="im-total">—</strong></article>
@@ -156,19 +155,33 @@
             <div><p class="im-eyebrow">EMAIL</p><h2 id="im-email-title">Email for sign-in and reset codes</h2></div>
             <span class="im-status im-email-state"></span>
           </div>
-          <p class="im-usage-note">Codes are sent through an email service. <strong>Brevo</strong> is free (300 emails a day) and works with any email address: sign up at brevo.com, then open SMTP &amp; API and generate an SMTP key. <strong>Gmail</strong> needs an app password, which only works on a personal Gmail account with 2-Step Verification turned on. These settings are saved on this computer only.</p>
+          <div class="im-gmail-card">
+            <h3>Send codes from your Gmail</h3>
+            <p class="im-gmail-status"></p>
+            <div class="im-gmail-test-row" hidden>
+              <label class="im-field"><span>Send a test email to</span><input class="im-gmail-to" type="email" placeholder="Leave empty to send it to the connected address"></label>
+            </div>
+            <p class="im-form-error im-gmail-error" role="alert" hidden></p>
+            <div class="im-form-actions im-gmail-actions">
+              <button type="button" class="im-small-button is-danger im-gmail-disconnect" hidden>Disconnect</button>
+              <button type="button" class="im-small-button im-gmail-test" hidden>Send test email</button>
+              <button type="button" class="im-save im-gmail-connect">Connect Gmail</button>
+            </div>
+          </div>
+          <details class="im-smtp-details">
+          <summary>Use a different email service instead (advanced)</summary>
+          <p class="im-usage-note">For email providers other than Gmail, or a Gmail app password. Fill in the details your provider gives for SMTP. A connected Gmail account is used first.</p>
           <form class="im-form im-email-form" novalidate>
             <div class="im-email-grid">
               <label class="im-field"><span>Email service</span><select name="service">
-                <option value="brevo">Brevo (free, no app password needed)</option>
-                <option value="gmail">Gmail (needs an app password)</option>
-                <option value="other">Other</option>
+                <option value="other">Other (SMTP)</option>
+                <option value="gmail">Gmail with an app password</option>
               </select></label>
-              <label class="im-field"><span>Send codes from (email address)</span><input name="from" type="email" autocomplete="off" placeholder="you@gmail.com"><small class="im-muted im-from-hint"></small></label>
+              <label class="im-field"><span>Send codes from (email address)</span><input name="from" type="email" autocomplete="off"><small class="im-muted im-from-hint"></small></label>
               <label class="im-field"><span class="im-user-label">SMTP login</span><input name="user" autocomplete="off"><small class="im-muted im-user-hint"></small></label>
-              <label class="im-field"><span class="im-pass-label">SMTP key</span><input name="pass" type="password" autocomplete="new-password"><small class="im-muted im-pass-hint"></small></label>
+              <label class="im-field"><span class="im-pass-label">Password</span><input name="pass" type="password" autocomplete="new-password"><small class="im-muted im-pass-hint"></small></label>
               <label class="im-field"><span>Email server</span><input name="host"></label>
-              <label class="im-field"><span>Port</span><input name="port" type="number" min="1" max="65535" value="587"></label>
+              <label class="im-field"><span>Port</span><input name="port" type="number" min="1" max="65535" value="465"></label>
               <label class="im-field"><span>Send the test email to</span><input name="to" type="email" placeholder="Leave empty to send it to the address above"></label>
             </div>
             <p class="im-form-error im-email-error" role="alert" hidden></p>
@@ -177,6 +190,7 @@
               <button type="submit" class="im-save im-email-save">Save settings</button>
             </div>
           </form>
+          </details>
         </section>
         </div>
         <div class="im-tab" data-tab="staff" hidden>
@@ -184,7 +198,7 @@
           <div class="im-section-heading">
             <div><p class="im-eyebrow">ACCESS</p><h2 id="im-staff-title">Staff accounts</h2></div>
           </div>
-          <p class="im-usage-note">Receptionist and kitchen accounts work as soon as they sign up. New inventory manager accounts need approval. An email address is needed for password resets and for the manager's sign-in code.</p>
+          <p class="im-usage-note">Every account works as soon as it signs up. An email address is needed for password resets and for the manager's sign-in code.</p>
           <div class="im-staff-list"></div>
         </section>
         </div>
@@ -244,7 +258,7 @@
     reports: ['Reports', 'End-of-day stock movements and the weekly sustainability summary.'],
     sustainability: ['Sustainability', 'Waste and surplus, ready for charity, fertilizer or recycling.'],
     email: ['Email settings', 'The account that sends sign-in and password reset codes.'],
-    staff: ['Staff accounts', 'Approve new inventory managers, disable accounts and set email addresses.'],
+    staff: ['Staff accounts', 'Disable or re-enable accounts and set email addresses.'],
   };
 
   function showTab(name) {
@@ -277,15 +291,6 @@
   function renderStaff(staff, user) {
     const container = app.querySelector('.im-staff-list');
     container.replaceChildren();
-    const pending = staff.filter((s) => s.status === 'pending');
-    const count = app.querySelector('[data-count="staff"]');
-    count.textContent = String(pending.length);
-    count.hidden = pending.length === 0;
-    const notice = app.querySelector('.im-pending-notice');
-    notice.hidden = pending.length === 0;
-    notice.textContent = pending.length === 1
-      ? `${pending[0].name} (${pending[0].id}) wants an inventory manager account. Review it under Staff accounts.`
-      : `${pending.length} people want inventory manager accounts. Review them under Staff accounts.`;
 
     const table = document.createElement('table');
     table.className = 'im-usage-table im-staff-table';
@@ -324,10 +329,7 @@
         actions.append(b);
       };
       if (member.id === user.id) actions.append(node('span', 'im-muted', 'You'));
-      else if (member.status === 'pending') {
-        button('Approve', 'active', `${member.name} approved.`);
-        button('Decline', 'disabled', `${member.name}'s request declined.`, true);
-      } else if (member.status === 'active') button('Disable', 'disabled', `${member.name} disabled.`, true);
+      else if (member.status === 'active') button('Disable', 'disabled', `${member.name} disabled.`, true);
       else button('Enable', 'active', `${member.name} enabled.`);
 
       row.append(node('td', '', member.name), node('td', '', member.id), node('td', '', ROLE_LABELS[member.role] || member.role),
@@ -769,6 +771,7 @@
   function renderEmailState(settings) {
     const state = app.querySelector('.im-email-state');
     state.textContent = settings.configured ? 'Set up' : (settings.demoMode ? 'Demo mode: codes shown on screen' : 'Not set up');
+    renderGmail(settings);
     state.className = `im-status im-email-state ${settings.configured ? 'is-active' : 'is-expired'}`;
     app.querySelector('[data-count="email"]').hidden = settings.configured;
     app.querySelector('.im-email-notice').hidden = settings.configured || settings.demoMode;
@@ -781,11 +784,11 @@
       if (fillForm) {
         const form = app.querySelector('.im-email-form');
         form.elements.user.value = settings.user || '';
-        form.elements.host.value = settings.host || 'smtp-relay.brevo.com';
-        form.elements.port.value = String(settings.host ? (settings.port || 587) : 587);
+        form.elements.host.value = settings.host || '';
+        form.elements.port.value = String(settings.port || 465);
         form.elements.from.value = settings.from || settings.user || '';
-        form.elements.service.value = /gmail/i.test(settings.host || '') ? 'gmail'
-          : (!settings.host || /brevo/i.test(settings.host)) ? 'brevo' : 'other';
+        form.elements.service.value = /gmail/i.test(settings.host || '') ? 'gmail' : 'other';
+        app.querySelector('.im-smtp-details').open = settings.smtpConfigured && !settings.gmailEmail;
         applyService(false);
         form.elements.pass.value = '';
         app.querySelector('.im-pass-hint').textContent = settings.hasPassword
@@ -797,9 +800,6 @@
   }
 
   const SERVICES = {
-    brevo: { host: 'smtp-relay.brevo.com', port: 587, userLabel: 'SMTP login', passLabel: 'SMTP key',
-      userHint: 'From Brevo → SMTP & API → SMTP tab, for example 8a1b2c001@smtp-brevo.com. Not your Brevo password.',
-      fromHint: 'Use the email you signed up to Brevo with (Brevo checks it).' },
     gmail: { host: 'smtp.gmail.com', port: 465, userLabel: 'Gmail login', passLabel: 'App password',
       userHint: 'Same as the address above.', fromHint: 'A personal @gmail.com address with 2-Step Verification on.' },
     other: { userLabel: 'SMTP login', passLabel: 'Password', userHint: 'From your email provider.', fromHint: '' },
@@ -818,7 +818,61 @@
     form.elements.user.disabled = form.elements.service.value === 'gmail';
   }
 
+  function renderGmail(settings) {
+    const status = app.querySelector('.im-gmail-status');
+    const connected = Boolean(settings.gmailEmail);
+    if (connected) {
+      status.textContent = `Connected: codes are sent from ${settings.gmailEmail}.`;
+    } else if (!settings.googleAvailable) {
+      status.textContent = 'Gmail sign-in is not set up in this copy of the app. The developers need to add a Google client ID (see the README). Until then, use the advanced option below.';
+    } else {
+      status.textContent = 'Click Connect Gmail, sign in to the Google account the restaurant uses, and allow "Send email on your behalf". No app password is needed, and the app cannot read your emails.';
+    }
+    app.querySelector('.im-gmail-connect').textContent = connected ? 'Connect a different Gmail' : 'Connect Gmail';
+    app.querySelector('.im-gmail-connect').disabled = !settings.googleAvailable;
+    app.querySelector('.im-gmail-test').hidden = !connected;
+    app.querySelector('.im-gmail-disconnect').hidden = !connected;
+    app.querySelector('.im-gmail-test-row').hidden = !connected;
+  }
+
+  function setUpGmail() {
+    const error = app.querySelector('.im-gmail-error');
+    const run = async (button, busyLabel, action) => {
+      error.hidden = true;
+      const label = button.textContent;
+      button.disabled = true;
+      button.textContent = busyLabel;
+      try {
+        await action();
+      } catch (err) {
+        error.textContent = err.message || 'Something went wrong.';
+        error.hidden = false;
+      } finally {
+        button.disabled = false;
+        button.textContent = label;
+        loadEmailSettings(false);
+      }
+    };
+    app.querySelector('.im-gmail-connect').addEventListener('click', (event) => run(event.currentTarget,
+      'Waiting for Google sign-in in your browser…', async () => {
+        const result = await window.rims.emailSettings.connectGmail();
+        showMessage(`Gmail connected. Codes will be sent from ${result.email}. Send a test email to check.`, false);
+      }));
+    app.querySelector('.im-gmail-test').addEventListener('click', (event) => run(event.currentTarget, 'Sending…', async () => {
+      const result = await window.rims.emailSettings.test({ mode: 'gmail', to: app.querySelector('.im-gmail-to').value.trim() });
+      showMessage(`Test email sent to ${result.sentTo}. If it isn't in the inbox within a minute, check the spam folder.`, false);
+    }));
+    app.querySelector('.im-gmail-disconnect').addEventListener('click', (event) => {
+      if (!window.confirm('Disconnect Gmail? Codes will not be emailed until you connect an account again.')) return;
+      run(event.currentTarget, 'Disconnecting…', async () => {
+        await window.rims.emailSettings.disconnectGmail();
+        showMessage('Gmail disconnected.', false);
+      });
+    });
+  }
+
   function setUpEmailForm() {
+    setUpGmail();
     const form = app.querySelector('.im-email-form');
     const error = app.querySelector('.im-email-error');
     const run = async (button, action) => {

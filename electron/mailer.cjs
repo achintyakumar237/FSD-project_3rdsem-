@@ -3,6 +3,7 @@
 // (Email settings tab); the password is then stored encrypted with Windows secure storage.
 const { safeStorage } = require('electron');
 const { sendMail } = require('./smtp.cjs');
+const gmail = require('./google-mail.cjs');
 
 const SUBJECTS = {
   password_reset: 'Your Restaurant IMS password reset code',
@@ -25,8 +26,31 @@ function smtpPassword(smtp) {
   return pass;
 }
 
-function isConfigured(smtp) {
+function smtpConfigured(smtp) {
   return Boolean(smtp && smtp.host && smtp.user && smtpPassword(smtp));
+}
+
+// The connected Gmail account's refresh token (stored encrypted)
+function gmailToken(config) {
+  const g = config.gmail || {};
+  if (g.refreshTokenEncrypted && safeStorage.isEncryptionAvailable()) {
+    try { return safeStorage.decryptString(Buffer.from(g.refreshTokenEncrypted, 'base64')); } catch { return ''; }
+  }
+  return g.refreshToken || '';
+}
+
+// Codes can be sent: either a Gmail account is connected, or an SMTP service is filled in
+function isConfigured(config) {
+  return Boolean((config.gmail?.email && gmailToken(config)) || smtpConfigured(config.smtp));
+}
+
+// One way to send, used for codes and the test email
+async function deliver(config, message) {
+  if (config.gmail?.email && gmailToken(config)) {
+    await gmail.send(config, gmailToken(config), { ...message, from: `Restaurant IMS <${config.gmail.email}>` });
+  } else {
+    await sendMail(serverSettings(config.smtp), { ...message, from: config.smtp.from || config.smtp.user });
+  }
 }
 
 function serverSettings(smtp) {
@@ -34,15 +58,14 @@ function serverSettings(smtp) {
 }
 
 async function sendCode(config, { to, name, code, purpose }) {
-  if (!isConfigured(config.smtp)) {
+  if (!isConfigured(config)) {
     if (config.showCodesWithoutEmail) {
       // Demo mode: no email is sent. The code is handed back so the app shows it in its own dialog.
       return { demoCode: code };
     }
     throw new Error('Email is not set up yet, so the code could not be sent. An inventory manager can set it up under Email settings.');
   }
-  await sendMail(serverSettings(config.smtp), {
-    from: config.smtp.from || config.smtp.user,
+  await deliver(config, {
     to,
     subject: SUBJECTS[purpose],
     text: `Hello ${name},\n\n${INTROS[purpose]}\n\n    ${code}\n\nIf you didn't ask for this, you can ignore this email.\n\nRestaurant IMS`,
@@ -50,14 +73,13 @@ async function sendCode(config, { to, name, code, purpose }) {
   return {};
 }
 
-async function sendTest(smtp, to) {
-  if (!isConfigured(smtp)) throw new Error('Fill in the server, email address and app password first.');
-  await sendMail(serverSettings(smtp), {
-    from: smtp.from || smtp.user,
+async function sendTest(config, to) {
+  if (!isConfigured(config)) throw new Error('Connect Gmail (or fill in an email service) first.');
+  await deliver(config, {
     to,
     subject: SUBJECTS.test,
     text: 'This is a test from Restaurant IMS. Email is working: sign-in and password reset codes will be sent from this address.\n\nRestaurant IMS',
   });
 }
 
-module.exports = { sendCode, sendTest, isConfigured };
+module.exports = { sendCode, sendTest, isConfigured, smtpConfigured };

@@ -682,3 +682,13 @@
 @media (max-width: 760px) { .im-email-grid { grid-template-columns: 1fr; } }
 .im-email-grid .im-field { align-content: start; }
 .im-email-grid input, .im-email-grid select { height: 40px; min-height: 40px; padding: 6px 10px; margin: 0; }
+
+/* Connect Gmail */
+.im-gmail-card { display: grid; gap: 12px; margin: 6px 0 20px; padding: 18px 20px; border: 1px solid #cfe3d8; border-radius: 12px; background: #f6fbf8; }
+.im-gmail-card h3 { margin: 0; font-size: 16px; color: #17233c; }
+.im-gmail-status { margin: 0; font-size: 14px; color: #3d4a61; line-height: 1.5; }
+.im-gmail-test-row[hidden] { display: none; }
+.im-gmail-test-row input { width: 100%; max-width: 420px; height: 40px; box-sizing: border-box; padding: 6px 10px; border: 1px solid #cbd3df; border-radius: 8px; font: inherit; font-size: 13px; }
+.im-gmail-actions { justify-content: flex-start; }
+.im-smtp-details { border-top: 1px solid #e0e5ed; padding-top: 14px; }
+.im-smtp-details summary { cursor: pointer; font-size: 14px; font-weight: 700; color: #3d4a61; margin-bottom: 10px; }

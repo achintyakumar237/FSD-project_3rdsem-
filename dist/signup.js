@@ -30,7 +30,7 @@
           <option value="kitchen">Kitchen Staff</option>
           <option value="manager">Inventory Manager</option>
         </select>
-        <span class="signup-hint" id="signup-role-hint">The first Inventory Manager can sign in at once. Later Inventory Manager accounts must be approved by an existing manager.</span>
+        <span class="signup-hint" id="signup-role-hint">Inventory managers have full access, including stock, staff accounts and email settings.</span>
       </label>
       <label>Password
         <input name="password" type="password" autocomplete="new-password" minlength="8" required>
@@ -114,12 +114,10 @@
 
   dialog.querySelectorAll('input[type="password"]').forEach(attachPasswordToggle);
 
-  function showCreatedToast(staffId, pending) {
+  function showCreatedToast(staffId) {
     if (toastTimer) window.clearTimeout(toastTimer);
     toast.classList.remove('is-error');
-    toast.textContent = pending
-      ? `Account ${staffId} created. An inventory manager must approve it before you can sign in.`
-      : `Account created. You can sign in as ${staffId}.`;
+    toast.textContent = `Account created. You can sign in as ${staffId}.`;
     toast.hidden = false;
     toastTimer = window.setTimeout(() => {
       toast.hidden = true;
@@ -287,7 +285,7 @@
       const loginPassword = loginCard && loginCard.querySelector('input[autocomplete="current-password"]');
       if (loginId) setReactInputValue(loginId, staff.id);
       dialog.close();
-      showCreatedToast(staff.id, staff.status === 'pending');
+      showCreatedToast(staff.id);
       if (loginPassword) window.requestAnimationFrame(() => loginPassword.focus());
     } catch (err) {
       const message = String(err.message || '');
