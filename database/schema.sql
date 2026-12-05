@@ -3,6 +3,8 @@
 --  Run once as the postgres superuser, connected to the rims database:
 --      psql -U postgres -d restaurant_ims -f schema.sql
 --  (Re-running it drops and rebuilds everything in the "rims" schema.)
+--  This file already includes migrations 001 and 002 - on a fresh database
+--  you do NOT need to run the files in database/migrations separately.
 -- =====================================================================
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;          -- crypt()/gen_salt() for password hashing
@@ -308,7 +310,6 @@ BEGIN
         CREATE ROLE rims_app LOGIN PASSWORD 'change_me_rims';
     END IF;
 END $$;
-ALTER ROLE rims_app PASSWORD 'change_me_rims';
 
 REVOKE ALL ON ALL TABLES    IN SCHEMA rims FROM PUBLIC;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA rims FROM PUBLIC;
@@ -320,3 +321,271 @@ GRANT EXECUTE ON FUNCTION
     api_update_order_status(TEXT, TEXT, TEXT),
     api_reset_demo(TEXT)
 TO rims_app;
+
+-- =====================================================================
+--  Sign-up, inventory manager and stock-usage functions
+--  (same as database/migrations/001_staff_signup.sql and
+--   002_inventory_usage_recommendations.sql, included here so a fresh
+--   database needs only this one file)
+-- =====================================================================
+CREATE UNIQUE INDEX IF NOT EXISTS staff_staff_id_lower_key
+    ON rims.staff (lower(staff_id));
+
+CREATE OR REPLACE FUNCTION rims.api_signup(
+    p_staff_id TEXT,
+    p_full_name TEXT,
+    p_role TEXT,
+    p_password TEXT
+) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = rims, public AS $$
+DECLARE
+    v_staff_id  TEXT := upper(trim(coalesce(p_staff_id, '')));
+    v_full_name TEXT := trim(coalesce(p_full_name, ''));
+BEGIN
+    IF v_staff_id !~ '^[A-Z][A-Z0-9]{2,9}$' THEN
+        RAISE EXCEPTION 'Staff ID must be 3-10 letters or numbers and start with a letter';
+    END IF;
+    IF v_full_name = '' OR length(v_full_name) > 100 THEN
+        RAISE EXCEPTION 'Name must be between 1 and 100 characters';
+    END IF;
+    IF p_role IS NULL OR p_role NOT IN ('receptionist', 'kitchen', 'manager') THEN
+        RAISE EXCEPTION 'Choose Receptionist, Kitchen Staff, or Inventory Manager';
+    END IF;
+    IF p_password IS NULL OR length(p_password) < 8 THEN
+        RAISE EXCEPTION 'Password must be at least 8 characters';
+    END IF;
+
+    IF p_role = 'manager' THEN
+        PERFORM pg_advisory_xact_lock(74011, 1);
+        IF EXISTS (SELECT 1 FROM rims.staff WHERE role = 'manager') THEN
+            RAISE EXCEPTION 'An inventory manager account already exists. Contact the administrator to create another.';
+        END IF;
+    END IF;
+
+    INSERT INTO rims.staff (staff_id, full_name, role, password_hash)
+    VALUES (v_staff_id, v_full_name, p_role::rims.staff_role, crypt(p_password, gen_salt('bf')));
+
+    RETURN jsonb_build_object('id', v_staff_id, 'name', v_full_name, 'role', p_role);
+EXCEPTION
+    WHEN unique_violation THEN
+        RAISE EXCEPTION 'That staff ID is already registered' USING ERRCODE = '23505';
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION rims.api_inventory_manager_snapshot(p_staff_id TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = rims, public AS $$
+DECLARE
+    v_snapshot JSONB;
+    v_history  JSONB;
+BEGIN
+    IF rims.staff_role_of(p_staff_id) <> 'manager' THEN
+        RAISE EXCEPTION 'Only the inventory manager can view stock history' USING ERRCODE = '42501';
+    END IF;
+
+    v_snapshot := rims.api_snapshot();
+
+    SELECT COALESCE(jsonb_agg(
+        jsonb_build_object(
+            'id', recent.log_id,
+            'itemId', recent.item_id,
+            'itemName', recent.item_name,
+            'change', recent.change,
+            'qtyAfter', recent.qty_after,
+            'reason', recent.reason,
+            'staffName', recent.staff_name,
+            'loggedAt', recent.logged_at
+        ) ORDER BY recent.logged_at DESC
+    ), '[]'::jsonb)
+    INTO v_history
+    FROM (
+        SELECT l.log_id, l.item_id, i.name AS item_name, l.change, l.qty_after,
+               l.reason, s.full_name AS staff_name, l.logged_at
+        FROM rims.inventory_log l
+        JOIN rims.inventory_items i ON i.item_id = l.item_id
+        LEFT JOIN rims.staff s ON s.staff_id = l.staff_id
+        ORDER BY l.logged_at DESC
+        LIMIT 50
+    ) recent;
+
+    RETURN jsonb_build_object(
+        'inventory', v_snapshot -> 'inventory',
+        'history', v_history
+    );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION rims.api_update_inventory(
+    p_staff_id TEXT,
+    p_item_id TEXT,
+    p_quantity INTEGER
+) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = rims, public AS $$
+DECLARE
+    v_previous INTEGER;
+BEGIN
+    IF rims.staff_role_of(p_staff_id) <> 'manager' THEN
+        RAISE EXCEPTION 'Only the inventory manager can adjust stock' USING ERRCODE = '42501';
+    END IF;
+    IF p_quantity IS NULL OR p_quantity < 0 THEN
+        RAISE EXCEPTION 'Stock quantity must be zero or greater';
+    END IF;
+
+    SELECT quantity INTO v_previous
+    FROM rims.inventory_items
+    WHERE item_id = p_item_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Inventory item % not found', p_item_id;
+    END IF;
+
+    IF v_previous <> p_quantity THEN
+        UPDATE rims.inventory_items
+        SET quantity = p_quantity
+        WHERE item_id = p_item_id;
+
+        INSERT INTO rims.inventory_log (item_id, change, qty_after, reason, staff_id)
+        VALUES (p_item_id, p_quantity - v_previous, p_quantity, 'MANUAL_ADJUSTMENT', p_staff_id);
+    END IF;
+
+    RETURN jsonb_build_object('itemId', p_item_id, 'previous', v_previous, 'quantity', p_quantity);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION rims.api_signup(TEXT, TEXT, TEXT, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION rims.api_inventory_manager_snapshot(TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION rims.api_update_inventory(TEXT, TEXT, INTEGER) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION rims.api_signup(TEXT, TEXT, TEXT, TEXT) TO rims_app;
+GRANT EXECUTE ON FUNCTION rims.api_inventory_manager_snapshot(TEXT) TO rims_app;
+GRANT EXECUTE ON FUNCTION rims.api_update_inventory(TEXT, TEXT, INTEGER) TO rims_app;
+
+CREATE INDEX IF NOT EXISTS idx_orders_completed_at
+    ON rims.orders (completed_at DESC)
+    WHERE status = 'Completed';
+
+CREATE OR REPLACE FUNCTION rims.api_inventory_manager_snapshot(p_staff_id TEXT)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = rims, public AS $$
+DECLARE
+    v_snapshot      JSONB;
+    v_history       JSONB;
+    v_usage_history JSONB;
+    v_weekday_means JSONB;
+BEGIN
+    IF rims.staff_role_of(p_staff_id) <> 'manager' THEN
+        RAISE EXCEPTION 'Only the inventory manager can view stock history' USING ERRCODE = '42501';
+    END IF;
+
+    v_snapshot := rims.api_snapshot();
+
+    SELECT COALESCE(jsonb_agg(
+        jsonb_build_object(
+            'id', recent.log_id,
+            'itemId', recent.item_id,
+            'itemName', recent.item_name,
+            'change', recent.change,
+            'qtyAfter', recent.qty_after,
+            'reason', recent.reason,
+            'staffName', recent.staff_name,
+            'loggedAt', recent.logged_at
+        ) ORDER BY recent.logged_at DESC
+    ), '[]'::jsonb)
+    INTO v_history
+    FROM (
+        SELECT l.log_id, l.item_id, i.name AS item_name, l.change, l.qty_after,
+               l.reason, s.full_name AS staff_name, l.logged_at
+        FROM rims.inventory_log l
+        JOIN rims.inventory_items i ON i.item_id = l.item_id
+        LEFT JOIN rims.staff s ON s.staff_id = l.staff_id
+        ORDER BY l.logged_at DESC
+        LIMIT 50
+    ) recent;
+
+    WITH calendar AS (
+        SELECT current_date - day_offset.n AS usage_date
+        FROM generate_series(1, 56) AS day_offset(n)
+    ),
+    daily_usage AS (
+        SELECT oi.item_id, o.completed_at::date AS usage_date,
+               SUM(oi.quantity)::numeric AS quantity
+        FROM rims.orders o
+        JOIN rims.order_items oi ON oi.order_id = o.order_id
+        WHERE o.status = 'Completed'
+          AND o.completed_at >= (current_date - 56)::timestamp
+          AND o.completed_at < current_date::timestamp
+        GROUP BY oi.item_id, o.completed_at::date
+    ),
+    item_days AS (
+        SELECT i.item_id, i.name AS item_name, i.unit, calendar.usage_date,
+               COALESCE(daily_usage.quantity, 0)::numeric AS quantity
+        FROM rims.inventory_items i
+        CROSS JOIN calendar
+        LEFT JOIN daily_usage
+          ON daily_usage.item_id = i.item_id
+         AND daily_usage.usage_date = calendar.usage_date
+    )
+    SELECT COALESCE(jsonb_agg(
+        jsonb_build_object(
+            'itemId', item_days.item_id,
+            'itemName', item_days.item_name,
+            'usageDate', item_days.usage_date,
+            'quantity', item_days.quantity
+        ) ORDER BY item_days.usage_date DESC, item_days.item_name
+    ), '[]'::jsonb)
+    INTO v_usage_history
+    FROM item_days
+    WHERE item_days.quantity > 0;
+
+    WITH calendar AS (
+        SELECT current_date - day_offset.n AS usage_date
+        FROM generate_series(1, 56) AS day_offset(n)
+    ),
+    daily_usage AS (
+        SELECT oi.item_id, o.completed_at::date AS usage_date,
+               SUM(oi.quantity)::numeric AS quantity
+        FROM rims.orders o
+        JOIN rims.order_items oi ON oi.order_id = o.order_id
+        WHERE o.status = 'Completed'
+          AND o.completed_at >= (current_date - 56)::timestamp
+          AND o.completed_at < current_date::timestamp
+        GROUP BY oi.item_id, o.completed_at::date
+    ),
+    item_days AS (
+        SELECT i.item_id, calendar.usage_date,
+               COALESCE(daily_usage.quantity, 0)::numeric AS quantity
+        FROM rims.inventory_items i
+        CROSS JOIN calendar
+        LEFT JOIN daily_usage
+          ON daily_usage.item_id = i.item_id
+         AND daily_usage.usage_date = calendar.usage_date
+    )
+    SELECT COALESCE(jsonb_agg(
+        jsonb_build_object(
+            'itemId', weekday_means.item_id,
+            'weekday', weekday_means.weekday,
+            'meanUsage', weekday_means.mean_usage,
+            'daysWithUsage', weekday_means.days_with_usage
+        ) ORDER BY weekday_means.item_id, weekday_means.weekday
+    ), '[]'::jsonb)
+    INTO v_weekday_means
+    FROM (
+        SELECT item_id, EXTRACT(DOW FROM usage_date)::integer AS weekday,
+               ROUND(AVG(quantity), 2) AS mean_usage,
+               COUNT(*) FILTER (WHERE quantity > 0) AS days_with_usage
+        FROM item_days
+        GROUP BY item_id, EXTRACT(DOW FROM usage_date)
+    ) weekday_means;
+
+    RETURN jsonb_build_object(
+        'inventory', v_snapshot -> 'inventory',
+        'history', v_history,
+        'usageHistory', v_usage_history,
+        'weekdayMeans', v_weekday_means,
+        'currentWeekday', EXTRACT(DOW FROM current_date)::integer
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION rims.api_inventory_manager_snapshot(TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION rims.api_inventory_manager_snapshot(TEXT) TO rims_app;

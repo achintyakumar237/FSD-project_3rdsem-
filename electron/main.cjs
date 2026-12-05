@@ -65,6 +65,19 @@ function broadcastChange() {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('rims:changed');
 }
 
+// ---- who is logged in to each window ---------------------------------------
+// The backend remembers the user each window logged in as, and uses that ID for
+// every action, instead of trusting a staff ID sent by the page.
+const sessions = new Map(); // webContents id -> { id, name, role }
+
+function loggedInStaffId(event) {
+  const user = sessions.get(event.sender.id);
+  if (!user) throw new Error('Your session has ended. Sign in again.');
+  return user.id;
+}
+
+ipcMain.on('rims:session:reset', (event) => { sessions.delete(event.sender.id); });
+
 // ---- requests from the screens -------------------------------------------
 const handlers = {
   snapshot: () => db.api.snapshot(),
@@ -89,19 +102,26 @@ const handlers = {
 ipcMain.on('rims:call', async (event, name, args) => {
   try {
     if (!handlers[name]) throw new Error(`Unknown request ${name}`);
-    event.returnValue = { ok: true, data: await handlers[name](args || {}) };
+    const request = { ...(args || {}) };
+    if (name !== 'snapshot') request.staffId = loggedInStaffId(event);
+    event.returnValue = { ok: true, data: await handlers[name](request) };
   } catch (err) {
     event.returnValue = { ok: false, error: friendlyError(err) };
   }
 });
 
-ipcMain.handle('rims:login', (_event, id, password) => db.api.login(id, password));
+ipcMain.handle('rims:login', async (event, id, password) => {
+  const user = await db.api.login(id, password);
+  if (user) sessions.set(event.sender.id, user);
+  else sessions.delete(event.sender.id);
+  return user;
+});
 ipcMain.handle('rims:signup', (_event, { staffId, fullName, role, password } = {}) =>
   db.api.signup(staffId, fullName, role, password));
-ipcMain.handle('rims:inventory-manager:snapshot', (_event, staffId) =>
-  db.api.inventoryManagerSnapshot(staffId));
-ipcMain.handle('rims:inventory-manager:update', (_event, { staffId, itemId, quantity } = {}) =>
-  db.api.updateInventory(staffId, itemId, quantity));
+ipcMain.handle('rims:inventory-manager:snapshot', (event) =>
+  db.api.inventoryManagerSnapshot(loggedInStaffId(event)));
+ipcMain.handle('rims:inventory-manager:update', (event, { itemId, quantity } = {}) =>
+  db.api.updateInventory(loggedInStaffId(event), itemId, quantity));
 ipcMain.handle('rims:remembered-login:get', () => getRememberedLogin());
 ipcMain.handle('rims:remembered-login:check', () => requireSecureStorage());
 ipcMain.handle('rims:remembered-login:save', (_event, credentials) => saveRememberedLogin(credentials));

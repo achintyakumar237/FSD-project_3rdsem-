@@ -5,16 +5,40 @@ const { contextBridge, ipcRenderer } = require('electron');
 let sessionUser = null;
 let rememberPassword = false;
 
+// Always start at the login screen. The React screens keep the last login in
+// localStorage, but sessionUser above starts empty on every launch or reload,
+// so a restored login would not know it belongs to an inventory manager and
+// would open the kitchen board instead. Clearing it keeps the two in step.
+try {
+  window.localStorage.removeItem('rims.session.v1');
+} catch {
+  // storage not available yet: nothing to clear
+}
+// A new page means nobody is logged in to this window yet.
+ipcRenderer.send('rims:session:reset');
+
+// Electron puts "Error invoking remote method '...': error: " in front of every
+// backend error. Remove it so people only see the message itself.
+async function invoke(channel, ...args) {
+  try {
+    return await ipcRenderer.invoke(channel, ...args);
+  } catch (error) {
+    const message = String((error && error.message) || error)
+      .replace(/^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: |error: )?/, '');
+    throw new Error(message);
+  }
+}
+
 contextBridge.exposeInMainWorld('rims', {
   // Synchronous on purpose: the existing screens expect data back immediately.
   // Returns { ok: true, data } or { ok: false, error }.
   call: (name, args) => ipcRenderer.sendSync('rims:call', name, args),
   login: async (id, password) => {
-    sessionUser = await ipcRenderer.invoke('rims:login', id, password);
+    sessionUser = await invoke('rims:login', id, password);
     if (sessionUser) {
       try {
         if (rememberPassword) {
-          await ipcRenderer.invoke('rims:remembered-login:save', { staffId: id, password });
+          await invoke('rims:remembered-login:save', { staffId: id, password });
         }
       } catch (error) {
         ipcRenderer.send(
@@ -27,18 +51,18 @@ contextBridge.exposeInMainWorld('rims', {
       ? { ...sessionUser, role: 'kitchen' }
       : sessionUser;
   },
-  getRememberedLogin: () => ipcRenderer.invoke('rims:remembered-login:get'),
+  getRememberedLogin: () => invoke('rims:remembered-login:get'),
   setRememberPassword: async (enabled) => {
     rememberPassword = Boolean(enabled);
     if (rememberPassword) {
       try {
-        await ipcRenderer.invoke('rims:remembered-login:check');
+        await invoke('rims:remembered-login:check');
       } catch (error) {
         rememberPassword = false;
         throw error;
       }
     } else {
-      await ipcRenderer.invoke('rims:remembered-login:clear');
+      await invoke('rims:remembered-login:clear');
     }
   },
   onRememberPasswordError: (callback) => {
@@ -47,10 +71,10 @@ contextBridge.exposeInMainWorld('rims', {
     return () => ipcRenderer.removeListener('rims:remembered-login:error', listener);
   },
   getSessionUser: () => sessionUser,
-  signup: (staff) => ipcRenderer.invoke('rims:signup', staff),
+  signup: (staff) => invoke('rims:signup', staff),
   inventoryManagerSnapshot: (staffId) =>
-    ipcRenderer.invoke('rims:inventory-manager:snapshot', staffId),
-  updateInventory: (staff) => ipcRenderer.invoke('rims:inventory-manager:update', staff),
+    invoke('rims:inventory-manager:snapshot', staffId),
+  updateInventory: (staff) => invoke('rims:inventory-manager:update', staff),
   onChanged: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('rims:changed', listener);

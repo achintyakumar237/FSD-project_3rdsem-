@@ -76,6 +76,12 @@
     toggle.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
+      // A password filled in from "Remember password" can't be revealed, so a
+      // saved password isn't shown to whoever uses this computer next.
+      if (input.dataset.remembered === 'true') {
+        input.focus();
+        return;
+      }
       const visible = input.type === 'password';
       input.type = visible ? 'text' : 'password';
       toggle.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
@@ -153,6 +159,12 @@
       if (loginId && loginPassword && !loginId.value && !loginPassword.value) {
         setReactInputValue(loginId, saved.staffId);
         setReactInputValue(loginPassword, saved.password);
+        loginPassword.dataset.remembered = 'true';
+        const forget = () => {
+          delete loginPassword.dataset.remembered;
+          loginPassword.removeEventListener('input', forget);
+        };
+        loginPassword.addEventListener('input', (event) => { if (event.isTrusted) forget(); });
       }
       rememberEnabled = true;
       const checkbox = card.querySelector('.remember-password-option input');
@@ -166,6 +178,12 @@
     }
   }
 
+  // The sign-in button has no type attribute (it submits by default), so match that too.
+  function findSignInButton(card) {
+    return card.querySelector('button[type="submit"]') ||
+      card.querySelector('button:not([type]):not(.password-toggle)');
+  }
+
   function attachRememberOption(card) {
     let option = card.querySelector('.remember-password-option');
     if (!option) {
@@ -176,7 +194,7 @@
       checkbox.name = 'rememberPassword';
       checkbox.checked = rememberEnabled;
       option.append(checkbox, document.createTextNode(' Remember password'));
-      const signInButton = card.querySelector('button[type="submit"]');
+      const signInButton = findSignInButton(card);
       if (signInButton) signInButton.insertAdjacentElement('beforebegin', option);
       else card.append(option);
 
@@ -311,7 +329,7 @@
       form.querySelector('[name="fullName"]').focus();
     });
 
-    const signInButton = card.querySelector('button[type="submit"]');
+    const signInButton = findSignInButton(card);
     if (signInButton) signInButton.insertAdjacentElement('afterend', button);
     else card.append(button);
   }

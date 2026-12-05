@@ -79,7 +79,7 @@
 
     app.querySelector('.im-user-name').textContent = user.name;
     app.querySelector('.im-signout').addEventListener('click', () => window.location.reload());
-    app.querySelector('.im-refresh').addEventListener('click', () => refresh().catch(() => {}));
+    app.querySelector('.im-refresh').addEventListener('click', () => refresh({ clearMessage: true }).catch(() => {}));
     app.querySelector('.im-usage-select').addEventListener('change', () => {
       if (lastSnapshot) renderUsageHistory(lastSnapshot.usageHistory || [], lastSnapshot.inventory || []);
     });
@@ -338,7 +338,9 @@
     renderHistory(history, items);
   }
 
-  async function refresh() {
+  // clearMessage: only when the person asks for a refresh. Automatic refreshes
+  // (after a save, or when another PC changes data) keep the current message.
+  async function refresh({ clearMessage = false } = {}) {
     if (!app || loading) return;
     const user = window.rims.getSessionUser();
     if (!user || user.role !== 'manager') return;
@@ -346,7 +348,7 @@
     try {
       lastSnapshot = await window.rims.inventoryManagerSnapshot(user.id);
       renderSnapshot(lastSnapshot, user);
-      if (!app.querySelector('.im-message').classList.contains('is-error')) showMessage('', false);
+      if (clearMessage) showMessage('', false);
     } catch (error) {
       showMessage(databaseMessage(error), true);
       throw error;
