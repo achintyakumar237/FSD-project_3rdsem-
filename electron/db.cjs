@@ -11,6 +11,10 @@ const DEFAULTS = {
   database: 'restaurant_ims',
   user: 'rims_app',
   password: 'change_me_rims',
+  // Email for password-reset and sign-in codes. See README ("Email").
+  smtp: { host: '', port: 465, secure: true, user: '', pass: '', from: '' },
+  // Demo only: with no email set up, show codes in a pop-up instead of emailing them.
+  showCodesWithoutEmail: false,
 };
 
 let pool = null;
@@ -41,15 +45,28 @@ function loadConfig(dir) {
     database: process.env.RIMS_DB_NAME || savedConfig.database || DEFAULTS.database,
     user: process.env.RIMS_DB_USER || savedConfig.user || DEFAULTS.user,
     password: process.env.RIMS_DB_PASSWORD || savedConfig.password || DEFAULTS.password,
+    smtp: { ...DEFAULTS.smtp, ...(savedConfig.smtp || {}) },
+    showCodesWithoutEmail: Boolean(savedConfig.showCodesWithoutEmail),
   };
+  // Add settings that are new in this version to the file, keeping the user's values
+  if (!savedConfig.smtp || savedConfig.showCodesWithoutEmail === undefined) {
+    try {
+      fs.writeFileSync(configPath, JSON.stringify({ ...savedConfig, smtp: config.smtp, showCodesWithoutEmail: config.showCodesWithoutEmail }, null, 2));
+    } catch { /* read-only settings file: keep going with defaults */ }
+  }
   return config;
+}
+
+function connectionSettings() {
+  const { host, port, database, user, password } = config;
+  return { host, port, database, user, password };
 }
 
 async function connect(configDir, changeCallback) {
   loadConfig(configDir);
   onChange = changeCallback || onChange;
   if (pool) await pool.end().catch(() => {});
-  pool = new Pool({ ...config, max: 5, connectionTimeoutMillis: 5000 });
+  pool = new Pool({ ...connectionSettings(), max: 5, connectionTimeoutMillis: 5000 });
   pool.on('error', () => {}); // idle-client errors; the next query reconnects
   await pool.query('SELECT rims.api_snapshot()'); // proves login, schema and permissions
   startListener();
@@ -59,7 +76,7 @@ async function connect(configDir, changeCallback) {
 // or any other PC using the same database - refreshes when data changes.
 function startListener() {
   if (listener) listener.end().catch(() => {});
-  const client = new Client({ ...config, connectionTimeoutMillis: 5000 });
+  const client = new Client({ ...connectionSettings(), connectionTimeoutMillis: 5000 });
   listener = client;
   let timer = null;
   let restarted = false;
@@ -82,13 +99,17 @@ function startListener() {
 
 async function one(sql, params) {
   const { rows } = await pool.query(sql, params);
-  return rows[0].r;
+  const result = rows[0].r;
+  return result === '' ? null : result; // functions that return nothing (VOID) come back as ''
 }
 
 const api = {
   login: (id, password) => one('SELECT rims.api_login($1, $2) AS r', [id, password]),
-  signup: (id, name, role, password) =>
-    one('SELECT rims.api_signup($1, $2, $3, $4) AS r', [id, name, role, password]),
+  signup: (id, name, role, password, email) =>
+    one('SELECT rims.api_signup($1, $2, $3, $4, $5) AS r', [id, name, role, password, email]),
+  requestPasswordReset: (login) => one('SELECT rims.api_request_password_reset($1) AS r', [login]),
+  resetPassword: (login, code, password) =>
+    one('SELECT rims.api_reset_password($1, $2, $3) AS r', [login, code, password]),
   inventoryManagerSnapshot: (staffId) =>
     one('SELECT rims.api_inventory_manager_snapshot($1) AS r', [staffId]),
   updateInventory: (staffId, itemId, quantity) =>
@@ -107,4 +128,4 @@ async function close() {
   if (pool) await pool.end().catch(() => {});
 }
 
-module.exports = { connect, close, api, getConfigPath: () => configPath };
+module.exports = { connect, close, api, getConfig: () => config, getConfigPath: () => configPath };

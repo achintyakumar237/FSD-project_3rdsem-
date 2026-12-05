@@ -3,6 +3,7 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, shell, safeStorage } = requir
 const fs = require('fs');
 const path = require('path');
 const db = require('./db.cjs');
+const { sendCode } = require('./mailer.cjs');
 
 function rememberedLoginPath() {
   return path.join(app.getPath('userData'), 'remembered-login.json');
@@ -116,8 +117,24 @@ ipcMain.handle('rims:login', async (event, id, password) => {
   else sessions.delete(event.sender.id);
   return user;
 });
-ipcMain.handle('rims:signup', (_event, { staffId, fullName, role, password } = {}) =>
-  db.api.signup(staffId, fullName, role, password));
+ipcMain.handle('rims:signup', (_event, { staffId, fullName, role, password, email } = {}) =>
+  db.api.signup(staffId, fullName, role, password, email));
+
+// Forgot password: email a 6-digit code, then set a new password with it.
+// The answer is the same whether or not the account exists, so the form can't be
+// used to find out which staff IDs or emails are registered.
+ipcMain.handle('rims:password-reset:request', async (_event, { login } = {}) => {
+  const result = await db.api.requestPasswordReset(String(login || ''));
+  if (result) {
+    await sendCode(db.getConfig(), { to: result.email, name: result.name, code: result.code, purpose: 'password_reset' });
+  }
+  return { sent: true };
+});
+ipcMain.handle('rims:password-reset:confirm', async (_event, { login, code, password } = {}) => {
+  const result = await db.api.resetPassword(String(login || ''), String(code || ''), String(password || ''));
+  if (result && result.error) throw new Error(result.error);
+  return { ok: true };
+});
 ipcMain.handle('rims:inventory-manager:snapshot', (event) =>
   db.api.inventoryManagerSnapshot(loggedInStaffId(event)));
 ipcMain.handle('rims:inventory-manager:update', (event, { itemId, quantity } = {}) =>

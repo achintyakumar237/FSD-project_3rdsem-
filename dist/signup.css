@@ -218,3 +218,24 @@
     padding: 22px;
   }
 }
+
+/* Forgot password link and dialog */
+.reset-link {
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  margin-top: 6px;
+  color: #248a5d;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  justify-self: center;
+  align-self: center;
+}
+.reset-link:hover { text-decoration: underline; }
+.reset-link:focus-visible { outline: 2px solid #2f9e6a; outline-offset: 2px; border-radius: 4px; }
+.reset-link:disabled { opacity: 0.6; cursor: default; }
+.login-card .reset-open { display: block; margin: 10px auto 0; }
+.reset-dialog .reset-again { margin-top: 2px; }
+.reset-dialog form[hidden] { display: none; }

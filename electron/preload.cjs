@@ -72,6 +72,8 @@ contextBridge.exposeInMainWorld('rims', {
   },
   getSessionUser: () => sessionUser,
   signup: (staff) => invoke('rims:signup', staff),
+  requestPasswordReset: (login) => invoke('rims:password-reset:request', { login }),
+  resetPassword: (details) => invoke('rims:password-reset:confirm', details),
   inventoryManagerSnapshot: (staffId) =>
     invoke('rims:inventory-manager:snapshot', staffId),
   updateInventory: (staff) => invoke('rims:inventory-manager:update', staff),

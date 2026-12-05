@@ -20,6 +20,10 @@
           pattern="[A-Za-z][A-Za-z0-9]{2,9}" placeholder="e.g. REC002" required>
         <span class="signup-hint">3-10 letters or numbers; must start with a letter.</span>
       </label>
+      <label>Email
+        <input name="email" type="email" autocomplete="email" maxlength="254" required>
+        <span class="signup-hint">Used to send you a code if you forget your password.</span>
+      </label>
       <label>Role
         <select name="role" aria-describedby="signup-role-hint" required>
           <option value="receptionist">Receptionist</option>
@@ -272,6 +276,7 @@
         fullName: values.get('fullName').trim(),
         role: values.get('role'),
         password,
+        email: values.get('email').trim(),
       });
       const loginCard = document.querySelector('.login-card');
       const loginId = loginCard &&
@@ -285,7 +290,9 @@
     } catch (err) {
       const message = String(err.message || '');
       const normalizedMessage = message.toLowerCase();
-      if (normalizedMessage.includes('inventory manager account already exists')) {
+      if (normalizedMessage.includes('account with this email already exists')) {
+        error.textContent = 'An account with this email already exists. Use Forgot password to reset it.';
+      } else if (normalizedMessage.includes('inventory manager account already exists')) {
         error.textContent = 'An inventory manager already exists. Contact the administrator to add another.';
       } else if (normalizedMessage.includes('already registered') ||
           normalizedMessage.includes('already exists') ||
