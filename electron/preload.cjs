@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 let sessionUser = null;
 let rememberPassword = false;
+let twoStepHandler = null; // set by dist/two-step.js: asks the person for the emailed code
 
 // Always start at the login screen. The React screens keep the last login in
 // localStorage, but sessionUser above starts empty on every launch or reload,
@@ -34,7 +35,34 @@ contextBridge.exposeInMainWorld('rims', {
   // Returns { ok: true, data } or { ok: false, error }.
   call: (name, args) => ipcRenderer.sendSync('rims:call', name, args),
   login: async (id, password) => {
-    sessionUser = await invoke('rims:login', id, password);
+    sessionUser = null;
+    let result = await invoke('rims:login', id, password);
+    // Inventory manager: ask for the emailed code before finishing the login.
+    let lastError = '';
+    while (result && result.twoFactor) {
+      if (!twoStepHandler) throw new Error('The sign-in code screen did not load. Restart the app.');
+      const answer = await twoStepHandler({ email: result.twoFactor.email, error: lastError });
+      if (!answer) {
+        ipcRenderer.send('rims:login:cancel');
+        throw new Error('Sign-in cancelled.');
+      }
+      if (answer === 'resend') {
+        lastError = '';
+        result = await invoke('rims:login', id, password);
+        continue;
+      }
+      try {
+        result = await invoke('rims:login:verify', String(answer));
+        lastError = '';
+      } catch (error) {
+        lastError = error.message;
+        if (/expired|Too many/.test(lastError)) {
+          ipcRenderer.send('rims:login:cancel');
+          throw error;
+        }
+      }
+    }
+    sessionUser = result;
     if (sessionUser) {
       try {
         if (rememberPassword) {
@@ -51,6 +79,9 @@ contextBridge.exposeInMainWorld('rims', {
       ? { ...sessionUser, role: 'kitchen' }
       : sessionUser;
   },
+  // dist/two-step.js registers the dialog that collects the emailed code.
+  // handler({ email, error }) resolves to the code, 'resend', or null to cancel.
+  onTwoStepCode: (handler) => { twoStepHandler = handler; },
   getRememberedLogin: () => invoke('rims:remembered-login:get'),
   setRememberPassword: async (enabled) => {
     rememberPassword = Boolean(enabled);

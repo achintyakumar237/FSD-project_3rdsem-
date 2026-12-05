@@ -107,6 +107,8 @@ const api = {
   login: (id, password) => one('SELECT rims.api_login($1, $2) AS r', [id, password]),
   signup: (id, name, role, password, email) =>
     one('SELECT rims.api_signup($1, $2, $3, $4, $5) AS r', [id, name, role, password, email]),
+  verifyLoginCode: (challengeId, code) =>
+    one('SELECT rims.api_verify_login_code($1, $2) AS r', [challengeId, code]),
   requestPasswordReset: (login) => one('SELECT rims.api_request_password_reset($1) AS r', [login]),
   resetPassword: (login, code, password) =>
     one('SELECT rims.api_reset_password($1, $2, $3) AS r', [login, code, password]),

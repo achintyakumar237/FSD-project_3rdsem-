@@ -77,7 +77,10 @@ function loggedInStaffId(event) {
   return user.id;
 }
 
-ipcMain.on('rims:session:reset', (event) => { sessions.delete(event.sender.id); });
+ipcMain.on('rims:session:reset', (event) => {
+  sessions.delete(event.sender.id);
+  if (typeof pendingCodes !== 'undefined') pendingCodes.delete(event.sender.id);
+});
 
 // ---- requests from the screens -------------------------------------------
 const handlers = {
@@ -111,12 +114,38 @@ ipcMain.on('rims:call', async (event, name, args) => {
   }
 });
 
+// Inventory managers get a second step: a code is emailed and must be entered.
+// The code and its ID stay here in the backend; the page only learns where it was sent.
+const pendingCodes = new Map(); // webContents id -> challenge ID waiting for its code
+
+function maskEmail(email) {
+  const [name, domain] = String(email).split('@');
+  return `${name.slice(0, 2)}${'*'.repeat(Math.max(1, name.length - 2))}@${domain}`;
+}
+
 ipcMain.handle('rims:login', async (event, id, password) => {
-  const user = await db.api.login(id, password);
-  if (user) sessions.set(event.sender.id, user);
-  else sessions.delete(event.sender.id);
-  return user;
+  sessions.delete(event.sender.id);
+  pendingCodes.delete(event.sender.id);
+  const result = await db.api.login(id, password);
+  if (result && result.twoFactor) {
+    const { challengeId, email, name, code } = result.twoFactor;
+    await sendCode(db.getConfig(), { to: email, name, code, purpose: 'login_2fa' });
+    pendingCodes.set(event.sender.id, challengeId);
+    return { twoFactor: { email: maskEmail(email) } };
+  }
+  if (result) sessions.set(event.sender.id, result);
+  return result;
 });
+ipcMain.handle('rims:login:verify', async (event, code) => {
+  const challengeId = pendingCodes.get(event.sender.id);
+  if (!challengeId) throw new Error('This code has expired. Sign in again to get a new one.');
+  const result = await db.api.verifyLoginCode(challengeId, String(code || ''));
+  if (result && result.error) throw new Error(result.error);
+  pendingCodes.delete(event.sender.id);
+  sessions.set(event.sender.id, result);
+  return result;
+});
+ipcMain.on('rims:login:cancel', (event) => { pendingCodes.delete(event.sender.id); });
 ipcMain.handle('rims:signup', (_event, { staffId, fullName, role, password, email } = {}) =>
   db.api.signup(staffId, fullName, role, password, email));
 

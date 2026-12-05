@@ -239,3 +239,7 @@
 .login-card .reset-open { display: block; margin: 10px auto 0; }
 .reset-dialog .reset-again { margin-top: 2px; }
 .reset-dialog form[hidden] { display: none; }
+
+/* Two-step sign-in */
+.two-step-code { font-size: 1.4rem; letter-spacing: 0.35em; text-align: center; }
+.two-step-links { display: flex; justify-content: space-between; }
