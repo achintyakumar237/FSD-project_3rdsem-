@@ -82,6 +82,8 @@ contextBridge.exposeInMainWorld('rims', {
   // dist/two-step.js registers the dialog that collects the emailed code.
   // handler({ email, error }) resolves to the code, 'resend', or null to cancel.
   onTwoStepCode: (handler) => { twoStepHandler = handler; },
+  // Inventory manager requests (see MANAGER_REQUESTS in electron/db.cjs)
+  manager: (name, args) => invoke('rims:manager', name, args),
   getRememberedLogin: () => invoke('rims:remembered-login:get'),
   setRememberPassword: async (enabled) => {
     rememberPassword = Boolean(enabled);

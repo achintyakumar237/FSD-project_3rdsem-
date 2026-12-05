@@ -124,10 +124,26 @@ const api = {
   resetDemo: (staffId) => one('SELECT rims.api_reset_demo($1) AS r', [staffId]),
 };
 
+// Inventory manager requests. Each runs rims.<fn>(staff ID of the logged-in manager, ...args).
+// The database checks the role again; this list only limits what the page can ask for.
+const MANAGER_REQUESTS = {
+  staffList: { fn: 'api_staff_list', args: [] },
+  setStaffStatus: { fn: 'api_set_staff_status', args: ['staffId', 'status'] },
+  setStaffEmail: { fn: 'api_set_staff_email', args: ['staffId', 'email'] },
+};
+
+function managerRequest(name, managerId, args = {}) {
+  const request = MANAGER_REQUESTS[name];
+  if (!request) throw new Error(`Unknown request ${name}`);
+  const params = [managerId, ...request.args.map((key) => (args[key] === undefined ? null : args[key]))];
+  const placeholders = params.map((_, i) => `$${i + 1}${request.casts?.[i] || ''}`).join(', ');
+  return one(`SELECT rims.${request.fn}(${placeholders}) AS r`, params);
+}
+
 async function close() {
   const l = listener; listener = null;
   if (l) await l.end().catch(() => {});
   if (pool) await pool.end().catch(() => {});
 }
 
-module.exports = { connect, close, api, getConfig: () => config, getConfigPath: () => configPath };
+module.exports = { connect, close, api, managerRequest, MANAGER_REQUESTS, getConfig: () => config, getConfigPath: () => configPath };

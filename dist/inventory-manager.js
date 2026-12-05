@@ -26,21 +26,24 @@
         </div>
       </header>
       <nav class="im-nav" aria-label="Inventory manager">
-        <a href="#im-overview">Overview</a>
-        <a href="#im-stock">Stock</a>
-        <a href="#im-usage">Usage history</a>
-        <a href="#im-history">Adjustment history</a>
+        <a href="#" data-tab="overview">Overview</a>
+        <a href="#" data-tab="stock">Stock</a>
+        <a href="#" data-tab="usage">Usage history</a>
+        <a href="#" data-tab="history">Adjustment history</a>
+        <a href="#" data-tab="staff">Staff accounts <span class="im-nav-count" hidden></span></a>
       </nav>
       <main class="im-main" id="im-overview">
         <div class="im-page-heading">
           <div>
             <p class="im-eyebrow">INVENTORY CONTROL</p>
-            <h1>Stock overview</h1>
+            <h1 class="im-title">Stock overview</h1>
             <p class="im-subtitle">Review stock levels and record verified counts.</p>
           </div>
           <button class="im-refresh" type="button">Refresh data</button>
         </div>
         <div class="im-message" role="status" aria-live="polite" hidden></div>
+        <div class="im-tab" data-tab="overview">
+        <p class="im-notice im-pending-notice" hidden></p>
         <section class="im-metrics" aria-label="Inventory summary">
           <article class="im-metric"><span>Items tracked</span><strong class="im-total">—</strong></article>
           <article class="im-metric"><span>At or below low-stock level</span><strong class="im-low-count">—</strong></article>
@@ -52,12 +55,16 @@
           </div>
           <div class="im-low-list"></div>
         </section>
+        </div>
+        <div class="im-tab" data-tab="stock" hidden>
         <section class="im-section" id="im-stock" aria-labelledby="im-stock-title">
           <div class="im-section-heading">
             <div><p class="im-eyebrow">STOCK COUNTS</p><h2 id="im-stock-title">Inventory items</h2></div>
           </div>
           <div class="im-stock-list"></div>
         </section>
+        </div>
+        <div class="im-tab" data-tab="usage" hidden>
         <section class="im-section" id="im-usage" aria-labelledby="im-usage-title">
           <div class="im-section-heading">
             <div><p class="im-eyebrow">COMPLETED ORDERS</p><h2 id="im-usage-title">Usage history</h2></div>
@@ -68,6 +75,8 @@
           <p class="im-usage-note">Daily usage from completed orders over the past 8 weeks. Manual count corrections are not included.</p>
           <div class="im-usage-list"></div>
         </section>
+        </div>
+        <div class="im-tab" data-tab="history" hidden>
         <section class="im-section" id="im-history" aria-labelledby="im-history-title">
           <div class="im-section-heading">
             <div><p class="im-eyebrow">AUDIT TRAIL</p><h2 id="im-history-title">Recent adjustments</h2></div>
@@ -75,9 +84,26 @@
           </div>
           <div class="im-history-list"></div>
         </section>
+        </div>
+        <div class="im-tab" data-tab="staff" hidden>
+        <section class="im-section" aria-labelledby="im-staff-title">
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow">ACCESS</p><h2 id="im-staff-title">Staff accounts</h2></div>
+          </div>
+          <p class="im-usage-note">Receptionist and kitchen accounts work as soon as they sign up. New inventory manager accounts need approval. An email address is needed for password resets and for the manager's sign-in code.</p>
+          <div class="im-staff-list"></div>
+        </section>
+        </div>
       </main>`;
 
     app.querySelector('.im-user-name').textContent = user.name;
+    app.querySelectorAll('.im-nav a[data-tab]').forEach((link) => {
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        showTab(link.dataset.tab);
+      });
+    });
+    showTab('overview');
     app.querySelector('.im-signout').addEventListener('click', () => window.location.reload());
     app.querySelector('.im-refresh').addEventListener('click', () => refresh({ clearMessage: true }).catch(() => {}));
     app.querySelector('.im-usage-select').addEventListener('change', () => {
@@ -85,6 +111,105 @@
     });
     document.body.append(app);
     unsubscribe = window.rims.onChanged(() => refresh().catch(() => {}));
+  }
+
+  const TAB_TITLES = {
+    overview: ['Stock overview', 'Review stock levels and record verified counts.'],
+    stock: ['Stock counts', 'Correct counts after a stock check, and see the recommended level for today.'],
+    usage: ['Usage history', 'How much of each item completed orders used, day by day.'],
+    history: ['Adjustment history', 'Every change to stock, newest first.'],
+    staff: ['Staff accounts', 'Approve new inventory managers, disable accounts and set email addresses.'],
+  };
+
+  function showTab(name) {
+    if (!app) return;
+    app.querySelectorAll('.im-tab').forEach((tab) => { tab.hidden = tab.dataset.tab !== name; });
+    app.querySelectorAll('.im-nav a[data-tab]').forEach((link) => {
+      if (link.dataset.tab === name) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    });
+    const [title, subtitle] = TAB_TITLES[name] || TAB_TITLES.overview;
+    app.querySelector('.im-title').textContent = title;
+    app.querySelector('.im-subtitle').textContent = subtitle;
+  }
+
+  const STATUS_LABELS = { active: 'Active', pending: 'Waiting for approval', disabled: 'Disabled' };
+  const ROLE_LABELS = { receptionist: 'Receptionist', kitchen: 'Kitchen staff', manager: 'Inventory manager' };
+
+  async function runAction(action, successMessage) {
+    try {
+      await action();
+      await refresh();
+      showMessage(successMessage, false);
+      return true;
+    } catch (error) {
+      showMessage(error.message || 'Something went wrong.', true);
+      return false;
+    }
+  }
+
+  function renderStaff(staff, user) {
+    const container = app.querySelector('.im-staff-list');
+    container.replaceChildren();
+    const pending = staff.filter((s) => s.status === 'pending');
+    const count = app.querySelector('.im-nav-count');
+    count.textContent = String(pending.length);
+    count.hidden = pending.length === 0;
+    const notice = app.querySelector('.im-pending-notice');
+    notice.hidden = pending.length === 0;
+    notice.textContent = pending.length === 1
+      ? `${pending[0].name} (${pending[0].id}) wants an inventory manager account. Review it under Staff accounts.`
+      : `${pending.length} people want inventory manager accounts. Review them under Staff accounts.`;
+
+    const table = document.createElement('table');
+    table.className = 'im-usage-table im-staff-table';
+    table.innerHTML = '<thead><tr><th scope="col">Name</th><th scope="col">Staff ID</th><th scope="col">Role</th><th scope="col">Email</th><th scope="col">Status</th><th scope="col"><span class="im-visually-hidden">Actions</span></th></tr></thead>';
+    const body = document.createElement('tbody');
+    staff.forEach((member) => {
+      const row = document.createElement('tr');
+      const emailCell = node('td');
+      const emailForm = node('form', 'im-inline-form');
+      const emailInput = document.createElement('input');
+      emailInput.type = 'email';
+      emailInput.value = member.email || '';
+      emailInput.placeholder = 'No email';
+      emailInput.setAttribute('aria-label', `Email for ${member.name}`);
+      const emailSave = node('button', 'im-small-button', 'Save');
+      emailSave.type = 'submit';
+      emailSave.hidden = true;
+      emailInput.addEventListener('input', () => { emailSave.hidden = emailInput.value.trim() === (member.email || ''); });
+      emailForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        runAction(() => window.rims.manager('setStaffEmail', { staffId: member.id, email: emailInput.value.trim() }),
+          `Email for ${member.name} saved.`);
+      });
+      emailForm.append(emailInput, emailSave);
+      emailCell.append(emailForm);
+
+      const statusCell = node('td');
+      statusCell.append(node('span', `im-status is-${member.status}`, STATUS_LABELS[member.status] || member.status));
+
+      const actions = node('td', 'im-row-actions');
+      const button = (label, status, message, danger) => {
+        const b = node('button', `im-small-button${danger ? ' is-danger' : ''}`, label);
+        b.type = 'button';
+        b.addEventListener('click', () => runAction(
+          () => window.rims.manager('setStaffStatus', { staffId: member.id, status }), message));
+        actions.append(b);
+      };
+      if (member.id === user.id) actions.append(node('span', 'im-muted', 'You'));
+      else if (member.status === 'pending') {
+        button('Approve', 'active', `${member.name} approved.`);
+        button('Decline', 'disabled', `${member.name}'s request declined.`, true);
+      } else if (member.status === 'active') button('Disable', 'disabled', `${member.name} disabled.`, true);
+      else button('Enable', 'active', `${member.name} enabled.`);
+
+      row.append(node('td', '', member.name), node('td', '', member.id), node('td', '', ROLE_LABELS[member.role] || member.role),
+        emailCell, statusCell, actions);
+      body.append(row);
+    });
+    table.append(body);
+    container.append(table);
   }
 
   function showMessage(message, isError) {
@@ -346,8 +471,13 @@
     if (!user || user.role !== 'manager') return;
     loading = true;
     try {
-      lastSnapshot = await window.rims.inventoryManagerSnapshot(user.id);
+      const [snapshot, staff] = await Promise.all([
+        window.rims.inventoryManagerSnapshot(user.id),
+        window.rims.manager('staffList'),
+      ]);
+      lastSnapshot = snapshot;
       renderSnapshot(lastSnapshot, user);
+      renderStaff(staff || [], user);
       if (clearMessage) showMessage('', false);
     } catch (error) {
       showMessage(databaseMessage(error), true);

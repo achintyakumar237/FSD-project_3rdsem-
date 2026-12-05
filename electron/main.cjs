@@ -168,6 +168,9 @@ ipcMain.handle('rims:inventory-manager:snapshot', (event) =>
   db.api.inventoryManagerSnapshot(loggedInStaffId(event)));
 ipcMain.handle('rims:inventory-manager:update', (event, { itemId, quantity } = {}) =>
   db.api.updateInventory(loggedInStaffId(event), itemId, quantity));
+// Inventory manager screens: one channel, limited to the requests listed in db.cjs
+ipcMain.handle('rims:manager', (event, name, args) =>
+  db.managerRequest(String(name), loggedInStaffId(event), args || {}));
 ipcMain.handle('rims:remembered-login:get', () => getRememberedLogin());
 ipcMain.handle('rims:remembered-login:check', () => requireSecureStorage());
 ipcMain.handle('rims:remembered-login:save', (_event, credentials) => saveRememberedLogin(credentials));
