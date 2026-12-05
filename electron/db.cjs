@@ -59,7 +59,9 @@ function loadConfig(dir) {
 
 function connectionSettings() {
   const { host, port, database, user, password } = config;
-  return { host, port, database, user, password };
+  // Use this computer's time zone, so "today" and expiry dates match the restaurant's calendar
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  return { host, port, database, user, password, options: `-c TimeZone=${timeZone}` };
 }
 
 async function connect(configDir, changeCallback) {
@@ -130,6 +132,14 @@ const MANAGER_REQUESTS = {
   staffList: { fn: 'api_staff_list', args: [] },
   setStaffStatus: { fn: 'api_set_staff_status', args: ['staffId', 'status'] },
   setStaffEmail: { fn: 'api_set_staff_email', args: ['staffId', 'email'] },
+  stockDetail: { fn: 'api_stock_detail', args: [] },
+  restock: { fn: 'api_restock', args: ['itemId', 'quantity', 'receivedOn', 'expiresOn'],
+    casts: { 2: '::int', 3: '::date', 4: '::date' } },
+  updateBatch: { fn: 'api_update_batch', args: ['batchId', 'quantity', 'expiresOn'],
+    casts: { 1: '::bigint', 2: '::int', 3: '::date' } },
+  saveItem: { fn: 'api_save_item', args: ['itemId', 'name', 'storage', 'unit', 'low', 'shelfLifeDays', 'edible'],
+    casts: { 5: '::int', 6: '::int', 7: '::boolean' } },
+  deleteItem: { fn: 'api_delete_item', args: ['itemId'] },
 };
 
 function managerRequest(name, managerId, args = {}) {

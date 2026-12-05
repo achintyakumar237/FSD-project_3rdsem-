@@ -5,6 +5,7 @@
   let app = null;
   let unsubscribe = null;
   let lastSnapshot = null;
+  let lastDetail = null;
   let loading = false;
 
   function node(tag, className, text) {
@@ -28,9 +29,11 @@
       <nav class="im-nav" aria-label="Inventory manager">
         <a href="#" data-tab="overview">Overview</a>
         <a href="#" data-tab="stock">Stock</a>
+        <a href="#" data-tab="items">Items &amp; restock</a>
+        <a href="#" data-tab="batches">Batches <span class="im-nav-count is-warning" data-count="batches" hidden></span></a>
         <a href="#" data-tab="usage">Usage history</a>
         <a href="#" data-tab="history">Adjustment history</a>
-        <a href="#" data-tab="staff">Staff accounts <span class="im-nav-count" hidden></span></a>
+        <a href="#" data-tab="staff">Staff accounts <span class="im-nav-count" data-count="staff" hidden></span></a>
       </nav>
       <main class="im-main" id="im-overview">
         <div class="im-page-heading">
@@ -85,6 +88,25 @@
           <div class="im-history-list"></div>
         </section>
         </div>
+        <div class="im-tab" data-tab="items" hidden>
+        <section class="im-section" aria-labelledby="im-items-title">
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow">CATALOGUE</p><h2 id="im-items-title">Items</h2></div>
+            <button class="im-save im-add-item" type="button">Add item</button>
+          </div>
+          <p class="im-usage-note">Record each delivery with Restock so it gets its own expiry date. Orders use the batch that expires first.</p>
+          <div class="im-items-list"></div>
+        </section>
+        </div>
+        <div class="im-tab" data-tab="batches" hidden>
+        <section class="im-section" aria-labelledby="im-batches-title">
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow">EXPIRY</p><h2 id="im-batches-title">Batches in stock</h2></div>
+            <label class="im-check"><input type="checkbox" class="im-soon-only"> Only show batches expiring in 3 days or less</label>
+          </div>
+          <div class="im-batches-list"></div>
+        </section>
+        </div>
         <div class="im-tab" data-tab="staff" hidden>
         <section class="im-section" aria-labelledby="im-staff-title">
           <div class="im-section-heading">
@@ -94,7 +116,18 @@
           <div class="im-staff-list"></div>
         </section>
         </div>
-      </main>`;
+      </main>
+      <dialog class="im-dialog" aria-labelledby="im-dialog-title">
+        <form method="dialog" class="im-form">
+          <h2 id="im-dialog-title"></h2>
+          <div class="im-form-fields"></div>
+          <p class="im-form-error" role="alert" hidden></p>
+          <div class="im-form-actions">
+            <button type="button" class="im-small-button im-dialog-cancel">Cancel</button>
+            <button type="submit" class="im-small-button is-primary im-dialog-submit"></button>
+          </div>
+        </form>
+      </dialog>`;
 
     app.querySelector('.im-user-name').textContent = user.name;
     app.querySelectorAll('.im-nav a[data-tab]').forEach((link) => {
@@ -104,6 +137,9 @@
       });
     });
     showTab('overview');
+    app.querySelector('.im-add-item').addEventListener('click', () => openItemForm(null));
+    app.querySelector('.im-soon-only').addEventListener('change', () => { if (lastDetail) renderBatches(lastDetail); });
+    app.querySelector('.im-dialog-cancel').addEventListener('click', () => app.querySelector('.im-dialog').close());
     app.querySelector('.im-signout').addEventListener('click', () => window.location.reload());
     app.querySelector('.im-refresh').addEventListener('click', () => refresh({ clearMessage: true }).catch(() => {}));
     app.querySelector('.im-usage-select').addEventListener('change', () => {
@@ -118,6 +154,8 @@
     stock: ['Stock counts', 'Correct counts after a stock check, and see the recommended level for today.'],
     usage: ['Usage history', 'How much of each item completed orders used, day by day.'],
     history: ['Adjustment history', 'Every change to stock, newest first.'],
+    items: ['Items and restocking', 'Add new items, change their settings, and record deliveries.'],
+    batches: ['Batches', 'Each delivery is a batch with its own expiry date.'],
     staff: ['Staff accounts', 'Approve new inventory managers, disable accounts and set email addresses.'],
   };
 
@@ -152,7 +190,7 @@
     const container = app.querySelector('.im-staff-list');
     container.replaceChildren();
     const pending = staff.filter((s) => s.status === 'pending');
-    const count = app.querySelector('.im-nav-count');
+    const count = app.querySelector('[data-count="staff"]');
     count.textContent = String(pending.length);
     count.hidden = pending.length === 0;
     const notice = app.querySelector('.im-pending-notice');
@@ -206,6 +244,216 @@
 
       row.append(node('td', '', member.name), node('td', '', member.id), node('td', '', ROLE_LABELS[member.role] || member.role),
         emailCell, statusCell, actions);
+      body.append(row);
+    });
+    table.append(body);
+    container.append(table);
+  }
+
+  // ---- Shared form dialog
+  // fields: [{ name, label, type: text|number|date|select|checkbox, value, options, required, min, hint }]
+  function openForm({ title, fields, submitLabel, onSubmit }) {
+    const dialog = app.querySelector('.im-dialog');
+    const form = dialog.querySelector('form');
+    const holder = dialog.querySelector('.im-form-fields');
+    const error = dialog.querySelector('.im-form-error');
+    dialog.querySelector('#im-dialog-title').textContent = title;
+    dialog.querySelector('.im-dialog-submit').textContent = submitLabel;
+    error.hidden = true;
+    holder.replaceChildren();
+    fields.forEach((field) => {
+      const label = node('label', field.type === 'checkbox' ? 'im-check' : 'im-field');
+      let input;
+      if (field.type === 'select') {
+        input = document.createElement('select');
+        field.options.forEach(([value, text]) => {
+          const option = document.createElement('option');
+          option.value = value; option.textContent = text;
+          input.append(option);
+        });
+      } else {
+        input = document.createElement('input');
+        input.type = field.type || 'text';
+        if (field.min !== undefined) input.min = String(field.min);
+        if (field.max !== undefined) input.max = String(field.max);
+      }
+      input.name = field.name;
+      if (field.required) input.required = true;
+      if (field.type === 'checkbox') input.checked = Boolean(field.value);
+      else if (field.value !== undefined && field.value !== null) input.value = String(field.value);
+      if (field.type === 'checkbox') label.append(input, ` ${field.label}`);
+      else label.append(node('span', '', field.label), input);
+      if (field.hint) label.append(node('small', 'im-muted', field.hint));
+      holder.append(label);
+    });
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      const values = {};
+      fields.forEach((field) => {
+        const input = form.elements[field.name];
+        if (field.type === 'checkbox') values[field.name] = input.checked;
+        else if (field.type === 'number') values[field.name] = input.value === '' ? null : Number(input.value);
+        else values[field.name] = input.value.trim() === '' ? null : input.value.trim();
+      });
+      const submit = dialog.querySelector('.im-dialog-submit');
+      submit.disabled = true;
+      try {
+        const message = await onSubmit(values);
+        dialog.close();
+        await refresh();
+        showMessage(message, false);
+      } catch (err) {
+        error.textContent = err.message || 'Something went wrong.';
+        error.hidden = false;
+      } finally {
+        submit.disabled = false;
+      }
+    };
+    dialog.showModal();
+    holder.querySelector('input, select')?.focus();
+  }
+
+  const today = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const addDays = (iso, days) => {
+    const d = new Date(`${iso}T00:00:00`);
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const formatDate = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+
+  function expiryLabel(daysLeft) {
+    if (daysLeft === null || daysLeft === undefined) return ['No expiry', 'is-disabled'];
+    if (daysLeft < 0) return [`Expired ${-daysLeft} day${daysLeft === -1 ? '' : 's'} ago`, 'is-expired'];
+    if (daysLeft === 0) return ['Expires today', 'is-expired'];
+    if (daysLeft <= 3) return [`Expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`, 'is-pending'];
+    return [`${daysLeft} days left`, 'is-active'];
+  }
+
+  // ---- Items & restock
+  function openItemForm(item) {
+    openForm({
+      title: item ? `Edit ${item.name}` : 'Add item',
+      submitLabel: item ? 'Save changes' : 'Add item',
+      fields: [
+        { name: 'name', label: 'Name', value: item?.name, required: true },
+        { name: 'storage', label: 'Storage', type: 'select', value: item?.storage || 'Cold',
+          options: [['Hot', 'Hot (cooked and fresh items)'], ['Cold', 'Cold (dry and packaged items)']] },
+        { name: 'unit', label: 'Unit', value: item?.unit, required: true, hint: 'For example kg, pack, can or bunch' },
+        { name: 'low', label: 'Low-stock level', type: 'number', min: 0, value: item?.low ?? 5, required: true },
+        { name: 'shelfLifeDays', label: 'Shelf life in days', type: 'number', min: 1, value: item?.shelfLifeDays,
+          hint: 'Used to fill in the expiry date when you restock. Leave empty if it does not expire.' },
+        { name: 'edible', label: 'Can be eaten (expired stock can go to donation or compost)', type: 'checkbox', value: item ? item.edible : true },
+      ],
+      onSubmit: async (v) => {
+        await window.rims.manager('saveItem', { itemId: item?.id ?? null, ...v });
+        return item ? `${v.name} saved.` : `${v.name} added. Use Restock to record its first delivery.`;
+      },
+    });
+  }
+
+  function openRestockForm(item) {
+    const received = lastDetail?.today || today();
+    openForm({
+      title: `Restock ${item.name}`,
+      submitLabel: 'Add to stock',
+      fields: [
+        { name: 'quantity', label: `Quantity received (${item.unit})`, type: 'number', min: 1, required: true },
+        { name: 'receivedOn', label: 'Received on', type: 'date', value: received, max: received, required: true },
+        { name: 'expiresOn', label: 'Expires on', type: 'date',
+          value: item.shelfLifeDays ? addDays(received, item.shelfLifeDays) : '',
+          hint: item.shelfLifeDays ? `Filled in from the ${item.shelfLifeDays}-day shelf life. Change it to match the label.` : 'Leave empty if it does not expire.' },
+      ],
+      onSubmit: async (v) => {
+        await window.rims.manager('restock', { itemId: item.id, ...v });
+        return `Added ${v.quantity} ${item.unit} of ${item.name}.`;
+      },
+    });
+  }
+
+  function renderItems(detail) {
+    const container = app.querySelector('.im-items-list');
+    container.replaceChildren();
+    if (!detail.items.length) {
+      container.append(node('p', 'im-empty', 'No items yet. Use Add item to create one.'));
+      return;
+    }
+    const table = document.createElement('table');
+    table.className = 'im-usage-table im-items-table';
+    table.innerHTML = '<thead><tr><th scope="col">Item</th><th scope="col">Storage</th><th scope="col">In stock</th><th scope="col">Low at</th><th scope="col">Shelf life</th><th scope="col">Next expiry</th><th scope="col"><span class="im-visually-hidden">Actions</span></th></tr></thead>';
+    const body = document.createElement('tbody');
+    detail.items.forEach((item) => {
+      const row = document.createElement('tr');
+      const stock = node('td', item.qty <= item.low ? 'im-text-warning' : '', `${formatQuantity(item.qty)} ${item.unit}`);
+      const actions = node('td', 'im-row-actions');
+      const restock = node('button', 'im-small-button is-primary', 'Restock');
+      restock.type = 'button';
+      restock.addEventListener('click', () => openRestockForm(item));
+      const edit = node('button', 'im-small-button', 'Edit');
+      edit.type = 'button';
+      edit.addEventListener('click', () => openItemForm(item));
+      const remove = node('button', 'im-small-button is-danger', 'Remove');
+      remove.type = 'button';
+      remove.addEventListener('click', () => {
+        const extra = item.qty > 0 ? ` Its ${formatQuantity(item.qty)} ${item.unit} in stock will be written off.` : '';
+        if (!window.confirm(`Remove ${item.name}? It won't be available for new orders.${extra} Its history is kept.`)) return;
+        runAction(() => window.rims.manager('deleteItem', { itemId: item.id }), `${item.name} removed.`);
+      });
+      actions.append(restock, edit, remove);
+      row.append(
+        node('td', 'im-strong', item.name), node('td', '', item.storage), stock,
+        node('td', '', `${item.low} ${item.unit}`),
+        node('td', '', item.shelfLifeDays ? `${item.shelfLifeDays} day${item.shelfLifeDays === 1 ? '' : 's'}` : 'Does not expire'),
+        node('td', '', formatDate(item.nextExpiry)), actions);
+      body.append(row);
+    });
+    table.append(body);
+    container.append(table);
+  }
+
+  function renderBatches(detail) {
+    const container = app.querySelector('.im-batches-list');
+    container.replaceChildren();
+    const soonOnly = app.querySelector('.im-soon-only').checked;
+    const batches = detail.batches.filter((b) => !soonOnly || (b.daysLeft !== null && b.daysLeft <= 3));
+    const urgent = detail.batches.filter((b) => b.daysLeft !== null && b.daysLeft <= 3).length;
+    const count = app.querySelector('[data-count="batches"]');
+    count.textContent = String(urgent);
+    count.hidden = urgent === 0;
+    if (!batches.length) {
+      container.append(node('p', 'im-empty', soonOnly ? 'Nothing expires in the next 3 days.' : 'No stock yet. Restock an item to add a batch.'));
+      return;
+    }
+    const table = document.createElement('table');
+    table.className = 'im-usage-table im-batches-table';
+    table.innerHTML = '<thead><tr><th scope="col">Item</th><th scope="col">Quantity</th><th scope="col">Received</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col"><span class="im-visually-hidden">Actions</span></th></tr></thead>';
+    const body = document.createElement('tbody');
+    batches.forEach((batch) => {
+      const row = document.createElement('tr');
+      const [label, cls] = expiryLabel(batch.daysLeft);
+      const status = node('td');
+      status.append(node('span', `im-status ${cls}`, label));
+      const actions = node('td', 'im-row-actions');
+      const edit = node('button', 'im-small-button', 'Correct');
+      edit.type = 'button';
+      edit.addEventListener('click', () => openForm({
+        title: `Correct ${batch.itemName} batch`,
+        submitLabel: 'Save batch',
+        fields: [
+          { name: 'quantity', label: `Quantity (${batch.unit})`, type: 'number', min: 0, value: batch.qty, required: true,
+            hint: 'Set to 0 if this batch has been used up or thrown away.' },
+          { name: 'expiresOn', label: 'Expires on', type: 'date', value: batch.expiresOn || '', min: batch.receivedOn },
+        ],
+        onSubmit: async (v) => {
+          await window.rims.manager('updateBatch', { batchId: batch.id, ...v });
+          return `${batch.itemName} batch updated.`;
+        },
+      }));
+      actions.append(edit);
+      row.append(node('td', 'im-strong', batch.itemName), node('td', '', `${formatQuantity(batch.qty)} ${batch.unit}`),
+        node('td', '', formatDate(batch.receivedOn)), node('td', '', formatDate(batch.expiresOn)), status, actions);
       body.append(row);
     });
     table.append(body);
@@ -471,13 +719,17 @@
     if (!user || user.role !== 'manager') return;
     loading = true;
     try {
-      const [snapshot, staff] = await Promise.all([
+      const [snapshot, staff, detail] = await Promise.all([
         window.rims.inventoryManagerSnapshot(user.id),
         window.rims.manager('staffList'),
+        window.rims.manager('stockDetail'),
       ]);
       lastSnapshot = snapshot;
+      lastDetail = detail;
       renderSnapshot(lastSnapshot, user);
       renderStaff(staff || [], user);
+      renderItems(detail);
+      renderBatches(detail);
       if (clearMessage) showMessage('', false);
     } catch (error) {
       showMessage(databaseMessage(error), true);
