@@ -64,10 +64,12 @@
     button.disabled = true;
     button.textContent = 'Sending…';
     try {
-      await window.rims.requestPasswordReset(login);
+      const result = await window.rims.requestPasswordReset(login);
       requestForm.hidden = true;
       confirmForm.hidden = false;
-      intro.textContent = `If ${login} has an account with an email address, a code has been sent to it.`;
+      intro.textContent = result && result.demoCode
+        ? `Demo mode: no email was sent. The code is ${result.demoCode}.`
+        : `If ${login} has an account with an email address, a code has been sent to it.`;
       confirmForm.elements.code.focus();
     } catch (error) {
       showError(requestForm.hidden ? confirmForm : requestForm, error.message || 'Could not send the code.');

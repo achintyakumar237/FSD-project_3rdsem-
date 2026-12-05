@@ -40,9 +40,11 @@
     if (done) done(value);
   }
 
-  window.rims.onTwoStepCode(({ email, error }) => new Promise((resolve) => {
+  window.rims.onTwoStepCode(({ email, demoCode, error }) => new Promise((resolve) => {
     answer = resolve;
-    dialog.querySelector('.two-step-where').textContent = `We sent a 6-digit code to ${email}.`;
+    dialog.querySelector('.two-step-where').textContent = demoCode
+      ? `Demo mode: no email was sent. The code for ${email} is ${demoCode}.`
+      : `We sent a 6-digit code to ${email}.`;
     errorBox.textContent = error || '';
     errorBox.hidden = !error;
     input.value = '';

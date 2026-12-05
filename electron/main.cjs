@@ -137,9 +137,9 @@ ipcMain.handle('rims:login', async (event, id, password) => {
       if (user && !user.error) sessions.set(event.sender.id, user);
       return user;
     }
-    await sendCode(db.getConfig(), { to: email, name, code, purpose: 'login_2fa' });
+    const sent = await sendCode(config, { to: email, name, code, purpose: 'login_2fa' });
     pendingCodes.set(event.sender.id, challengeId);
-    return { twoFactor: { email: maskEmail(email) } };
+    return { twoFactor: { email: maskEmail(email), demoCode: sent.demoCode } };
   }
   if (result) sessions.set(event.sender.id, result);
   return result;
@@ -163,7 +163,8 @@ ipcMain.handle('rims:signup', (_event, { staffId, fullName, role, password, emai
 ipcMain.handle('rims:password-reset:request', async (_event, { login } = {}) => {
   const result = await db.api.requestPasswordReset(String(login || ''));
   if (result) {
-    await sendCode(db.getConfig(), { to: result.email, name: result.name, code: result.code, purpose: 'password_reset' });
+    const sent = await sendCode(db.getConfig(), { to: result.email, name: result.name, code: result.code, purpose: 'password_reset' });
+    if (sent.demoCode) return { sent: true, demoCode: sent.demoCode };
   }
   return { sent: true };
 });
@@ -179,7 +180,7 @@ function readSmtpForm(form = {}, current = {}) {
   const smtp = {
     host: String(form.host || '').trim(),
     port,
-    secure: port !== 587 && port !== 25, // 587 and 25 start plain and switch to TLS (STARTTLS)
+    secure: port === 465, // 465 is encrypted from the start; other ports switch to TLS with STARTTLS
     user: String(form.user || '').trim(),
     from: String(form.from || '').trim(),
     pass: '',
@@ -196,7 +197,8 @@ function readSmtpForm(form = {}, current = {}) {
     smtp.pass = current.pass;
   }
   if (smtp.host && !/^[a-z0-9.-]+$/i.test(smtp.host)) throw new Error('Enter the server name only, for example smtp.gmail.com.');
-  if (smtp.user && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(smtp.user)) throw new Error('Enter the full email address you send from.');
+  if (smtp.from && !/^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(smtp.from)) throw new Error('Enter the email address codes are sent from.');
+  if (!smtp.user) smtp.user = smtp.from;
   return smtp;
 }
 ipcMain.handle('rims:email-settings:get', (event) => {
@@ -216,7 +218,7 @@ ipcMain.handle('rims:email-settings:save', (event, form) => {
 ipcMain.handle('rims:email-settings:test', async (event, form) => {
   const user = requireManager(event);
   const smtp = readSmtpForm(form, db.getConfig().smtp);
-  const to = String(form?.to || '').trim() || smtp.user;
+  const to = String(form?.to || '').trim() || smtp.from || smtp.user;
   await sendTest(smtp, to);
   return { sentTo: to };
 });

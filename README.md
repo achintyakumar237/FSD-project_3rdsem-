@@ -1,4 +1,4 @@
-# Restaurant IMS 1.3.1
+# Restaurant IMS 1.3.2
 
 Desktop app for a restaurant's inventory and orders, backed by a shared PostgreSQL database.
 
@@ -42,7 +42,7 @@ The app checks stock when it starts and every 5 minutes. It moves to the sustain
 ### Option A: the ready-made exe (no Node.js needed)
 
 1. Set up or upgrade the database (below).
-2. Double-click **Restaurant IMS 1.3.1 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
+2. Double-click **Restaurant IMS 1.3.2 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
 3. Sign Up as the inventory manager, then set up email in the app (below).
 
 ### Option B: from source
@@ -85,16 +85,25 @@ After upgrading:
 
 ## Email setup
 
-The app sends codes from one email account that you choose. **Until this is set up, no email is sent at all**: password reset doesn't work, and inventory managers sign in without a code (so the first manager can get in and set it up).
+The app sends codes through an email service that you choose. **Until this is set up, no email is sent at all**: password reset doesn't work, and inventory managers sign in without a code (so the first manager can get in and set it up).
 
-1. Use a Gmail account for the restaurant (or your own). Turn on **2-Step Verification** for it in your Google Account → Security.
-2. Go to **myaccount.google.com/apppasswords**, create an app password (any name, e.g. "Restaurant IMS") and copy the 16 letters. Your normal Gmail password won't work.
-3. Sign in to the app as an inventory manager, open **Email settings**, enter the Gmail address and the app password, and click **Send test email**. If it fails, the box shows the mail server's exact answer.
-4. Click **Save settings**. From now on managers get a sign-in code by email, and Forgot password works.
+### Option 1: Brevo (free, recommended)
+Works with any email address, including a college one, and needs no app password.
 
-The settings are saved on that computer only (the app password is encrypted with Windows secure storage). Each computer that runs the app needs them once. If a code doesn't arrive within a minute, check the spam folder.
+1. Sign up at brevo.com (free plan: 300 emails a day). Confirm your email address.
+2. In Brevo, open your account menu → **SMTP & API** → **SMTP** tab → **Generate a new SMTP key**. Copy the key and the **SMTP login** shown there (it looks like `8a1b2c001@smtp-brevo.com`).
+3. In the app, sign in as an inventory manager → **Email settings** → Email service **Brevo**.
+   - Send codes from: the email you signed up to Brevo with
+   - SMTP login and SMTP key: from step 2 (not your Brevo password)
+   - Server `smtp-relay.brevo.com`, port `587` (filled in for you)
+4. Click **Send test email**, then **Save settings**.
 
-**Demo mode:** `"showCodesWithoutEmail": true` in `db-config.json` shows each code in a pop-up on the screen. **No email is sent in demo mode.** It only applies while email isn't set up.
+### Option 2: Gmail
+Only works with a **personal @gmail.com** account. Turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords. If that page says *"The setting you are looking for is not available for your account"*, 2-Step Verification is off, or it's a college/work account whose admin has turned app passwords off. Use Brevo instead.
+
+The settings are saved on that computer only (the password or key is encrypted with Windows secure storage). If a code doesn't arrive within a minute, check the spam folder.
+
+**Demo mode (no email):** `"showCodesWithoutEmail": true` in `db-config.json` shows each code inside the app's own sign-in and reset dialogs. **No email is sent in demo mode.** It only applies while email isn't set up.
 
 **Testing all three roles with one inbox:** each account needs its own email address, but Gmail delivers `you+rec@gmail.com`, `you+kitchen@gmail.com` and `you+manager@gmail.com` to `you@gmail.com`.
 
@@ -105,6 +114,21 @@ The settings are saved on that computer only (the app password is encrypted with
 | `database/` | PostgreSQL: tables, rules and every operation as `api_` functions (the backend's logic). `migrations/` upgrades an existing database. |
 | `electron/` | The desktop app's backend: `main.cjs` (windows, sessions, the controller timer), `db.cjs` (database connection and the list of allowed requests), `preload.cjs` (the bridge the screens use), `smtp.cjs` and `mailer.cjs` (sending codes). |
 | `dist/` | The frontend: the receptionist and kitchen screens (`assets/`), and the added screens: `signup.js`, `password-reset.js`, `two-step.js`, `inventory-manager.js`. |
+
+## Fixing accounts by hand (pgAdmin)
+
+In pgAdmin, select the `restaurant_ims` database and open the Query Tool.
+
+```sql
+-- See every account and its status
+SELECT staff_id, full_name, role, email, is_active, pending_approval FROM rims.staff ORDER BY role, staff_id;
+
+-- Approve a manager who is waiting (replace INV002)
+UPDATE rims.staff SET is_active = TRUE, pending_approval = FALSE WHERE staff_id = 'INV002';
+
+-- Remove an account made by mistake (works only if it hasn't recorded orders or stock changes yet)
+DELETE FROM rims.staff WHERE staff_id = 'INV002';
+```
 
 ## Known limits
 

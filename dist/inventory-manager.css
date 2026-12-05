@@ -681,4 +681,4 @@
 .im-email-form .im-form-actions { margin-top: 4px; }
 @media (max-width: 760px) { .im-email-grid { grid-template-columns: 1fr; } }
 .im-email-grid .im-field { align-content: start; }
-.im-email-grid input { height: 40px; min-height: 40px; padding: 6px 10px; margin: 0; }
+.im-email-grid input, .im-email-grid select { height: 40px; min-height: 40px; padding: 6px 10px; margin: 0; }

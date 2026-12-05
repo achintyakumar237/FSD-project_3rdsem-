@@ -156,15 +156,20 @@
             <div><p class="im-eyebrow">EMAIL</p><h2 id="im-email-title">Email for sign-in and reset codes</h2></div>
             <span class="im-status im-email-state"></span>
           </div>
-          <p class="im-usage-note">Codes are sent from one email account. For Gmail: turn on 2-Step Verification for that Google account, then create an app password at myaccount.google.com/apppasswords and paste it below. Your normal Gmail password won't work. These settings are saved on this computer only.</p>
+          <p class="im-usage-note">Codes are sent through an email service. <strong>Brevo</strong> is free (300 emails a day) and works with any email address: sign up at brevo.com, then open SMTP &amp; API and generate an SMTP key. <strong>Gmail</strong> needs an app password, which only works on a personal Gmail account with 2-Step Verification turned on. These settings are saved on this computer only.</p>
           <form class="im-form im-email-form" novalidate>
             <div class="im-email-grid">
-              <label class="im-field"><span>Send from (email address)</span><input name="user" type="email" autocomplete="off" placeholder="restaurant@gmail.com"></label>
-              <label class="im-field"><span>App password</span><input name="pass" type="password" autocomplete="new-password"><small class="im-muted im-pass-hint"></small></label>
-              <label class="im-field"><span>Email server</span><input name="host" placeholder="smtp.gmail.com"></label>
-              <label class="im-field"><span>Port</span><input name="port" type="number" min="1" max="65535" value="465"><small class="im-muted">465 for Gmail. Use 587 only if your provider asks for it.</small></label>
-              <label class="im-field"><span>Sender name shown in the email (optional)</span><input name="from" placeholder="Restaurant IMS &lt;restaurant@gmail.com&gt;"></label>
-              <label class="im-field"><span>Send the test email to</span><input name="to" type="email" placeholder="Leave empty to send it to yourself"></label>
+              <label class="im-field"><span>Email service</span><select name="service">
+                <option value="brevo">Brevo (free, no app password needed)</option>
+                <option value="gmail">Gmail (needs an app password)</option>
+                <option value="other">Other</option>
+              </select></label>
+              <label class="im-field"><span>Send codes from (email address)</span><input name="from" type="email" autocomplete="off" placeholder="you@gmail.com"><small class="im-muted im-from-hint"></small></label>
+              <label class="im-field"><span class="im-user-label">SMTP login</span><input name="user" autocomplete="off"><small class="im-muted im-user-hint"></small></label>
+              <label class="im-field"><span class="im-pass-label">SMTP key</span><input name="pass" type="password" autocomplete="new-password"><small class="im-muted im-pass-hint"></small></label>
+              <label class="im-field"><span>Email server</span><input name="host"></label>
+              <label class="im-field"><span>Port</span><input name="port" type="number" min="1" max="65535" value="587"></label>
+              <label class="im-field"><span>Send the test email to</span><input name="to" type="email" placeholder="Leave empty to send it to the address above"></label>
             </div>
             <p class="im-form-error im-email-error" role="alert" hidden></p>
             <div class="im-form-actions">
@@ -757,7 +762,7 @@
     const form = app.querySelector('.im-email-form');
     const values = {};
     ['user', 'pass', 'host', 'port', 'from', 'to'].forEach((name) => { values[name] = form.elements[name].value.trim(); });
-    if (!values.host && /@gmail\.com$|@googlemail\.com$/i.test(values.user)) values.host = 'smtp.gmail.com';
+    if (form.elements.service.value === 'gmail') values.user = values.from; // Gmail logs in with the address itself
     return values;
   }
 
@@ -776,16 +781,41 @@
       if (fillForm) {
         const form = app.querySelector('.im-email-form');
         form.elements.user.value = settings.user || '';
-        form.elements.host.value = settings.host || '';
-        form.elements.port.value = String(settings.port || 465);
-        form.elements.from.value = settings.from || '';
+        form.elements.host.value = settings.host || 'smtp-relay.brevo.com';
+        form.elements.port.value = String(settings.host ? (settings.port || 587) : 587);
+        form.elements.from.value = settings.from || settings.user || '';
+        form.elements.service.value = /gmail/i.test(settings.host || '') ? 'gmail'
+          : (!settings.host || /brevo/i.test(settings.host)) ? 'brevo' : 'other';
+        applyService(false);
         form.elements.pass.value = '';
         app.querySelector('.im-pass-hint').textContent = settings.hasPassword
-          ? 'A password is saved. Leave this empty to keep it.' : 'Paste the 16-letter app password.';
+          ? 'Saved. Leave this empty to keep it.' : '';
       }
     } catch (error) {
       showMessage(error.message, true);
     }
+  }
+
+  const SERVICES = {
+    brevo: { host: 'smtp-relay.brevo.com', port: 587, userLabel: 'SMTP login', passLabel: 'SMTP key',
+      userHint: 'From Brevo → SMTP & API → SMTP tab, for example 8a1b2c001@smtp-brevo.com. Not your Brevo password.',
+      fromHint: 'Use the email you signed up to Brevo with (Brevo checks it).' },
+    gmail: { host: 'smtp.gmail.com', port: 465, userLabel: 'Gmail login', passLabel: 'App password',
+      userHint: 'Same as the address above.', fromHint: 'A personal @gmail.com address with 2-Step Verification on.' },
+    other: { userLabel: 'SMTP login', passLabel: 'Password', userHint: 'From your email provider.', fromHint: '' },
+  };
+  function applyService(fillServer) {
+    const form = app.querySelector('.im-email-form');
+    const service = SERVICES[form.elements.service.value];
+    if (fillServer && service.host) {
+      form.elements.host.value = service.host;
+      form.elements.port.value = String(service.port);
+    }
+    app.querySelector('.im-user-label').textContent = service.userLabel;
+    app.querySelector('.im-pass-label').textContent = service.passLabel;
+    app.querySelector('.im-user-hint').textContent = service.userHint;
+    app.querySelector('.im-from-hint').textContent = service.fromHint;
+    form.elements.user.disabled = form.elements.service.value === 'gmail';
   }
 
   function setUpEmailForm() {
@@ -803,9 +833,7 @@
         button.disabled = false;
       }
     };
-    form.elements.user.addEventListener('change', () => {
-      if (!form.elements.host.value && /@(gmail|googlemail)\.com$/i.test(form.elements.user.value)) form.elements.host.value = 'smtp.gmail.com';
-    });
+    form.elements.service.addEventListener('change', () => applyService(true));
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       run(app.querySelector('.im-email-save'), async (values) => {

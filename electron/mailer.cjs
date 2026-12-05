@@ -1,7 +1,7 @@
 // BACKEND - emails the 6-digit codes (password reset, manager sign-in).
 // Uses the "smtp" settings in db-config.json. A manager can set them in the app
 // (Email settings tab); the password is then stored encrypted with Windows secure storage.
-const { dialog, safeStorage } = require('electron');
+const { safeStorage } = require('electron');
 const { sendMail } = require('./smtp.cjs');
 
 const SUBJECTS = {
@@ -36,15 +36,8 @@ function serverSettings(smtp) {
 async function sendCode(config, { to, name, code, purpose }) {
   if (!isConfigured(config.smtp)) {
     if (config.showCodesWithoutEmail) {
-      // Demo mode: no email server, so show the code on this computer instead. No email is sent.
-      await dialog.showMessageBox({
-        type: 'info',
-        title: 'Restaurant IMS (demo mode: no email sent)',
-        message: `Code for ${to}: ${code}`,
-        detail: 'Email is not set up, so no email was sent and the code is shown here instead. ' +
-          'To send real emails, sign in as an inventory manager and open Email settings.',
-      });
-      return;
+      // Demo mode: no email is sent. The code is handed back so the app shows it in its own dialog.
+      return { demoCode: code };
     }
     throw new Error('Email is not set up yet, so the code could not be sent. An inventory manager can set it up under Email settings.');
   }
@@ -54,6 +47,7 @@ async function sendCode(config, { to, name, code, purpose }) {
     subject: SUBJECTS[purpose],
     text: `Hello ${name},\n\n${INTROS[purpose]}\n\n    ${code}\n\nIf you didn't ask for this, you can ignore this email.\n\nRestaurant IMS`,
   });
+  return {};
 }
 
 async function sendTest(smtp, to) {

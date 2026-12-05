@@ -41,7 +41,7 @@ contextBridge.exposeInMainWorld('rims', {
     let lastError = '';
     while (result && result.twoFactor) {
       if (!twoStepHandler) throw new Error('The sign-in code screen did not load. Restart the app.');
-      const answer = await twoStepHandler({ email: result.twoFactor.email, error: lastError });
+      const answer = await twoStepHandler({ email: result.twoFactor.email, demoCode: result.twoFactor.demoCode, error: lastError });
       if (!answer) {
         ipcRenderer.send('rims:login:cancel');
         throw new Error('Sign-in cancelled.');
