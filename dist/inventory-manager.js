@@ -35,6 +35,7 @@
         <a href="#" data-tab="reports">Reports</a>
         <a href="#" data-tab="usage">Usage history</a>
         <a href="#" data-tab="history">Adjustment history</a>
+        <a href="#" data-tab="email">Email settings <span class="im-nav-count" data-count="email" hidden>!</span></a>
         <a href="#" data-tab="staff">Staff accounts <span class="im-nav-count" data-count="staff" hidden></span></a>
       </nav>
       <main class="im-main" id="im-overview">
@@ -49,6 +50,7 @@
         <div class="im-message" role="status" aria-live="polite" hidden></div>
         <div class="im-tab" data-tab="overview">
         <p class="im-notice im-pending-notice" hidden></p>
+        <p class="im-notice im-email-notice" hidden>Email isn't set up, so no codes can be sent: password reset doesn't work and managers sign in without a code. Open Email settings to fix this.</p>
         <section class="im-metrics" aria-label="Inventory summary">
           <article class="im-metric"><span>Items tracked</span><strong class="im-total">—</strong></article>
           <article class="im-metric"><span>At or below low-stock level</span><strong class="im-low-count">—</strong></article>
@@ -148,6 +150,30 @@
           <div class="im-report-body"></div>
         </section>
         </div>
+        <div class="im-tab" data-tab="email" hidden>
+        <section class="im-section" aria-labelledby="im-email-title">
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow">EMAIL</p><h2 id="im-email-title">Email for sign-in and reset codes</h2></div>
+            <span class="im-status im-email-state"></span>
+          </div>
+          <p class="im-usage-note">Codes are sent from one email account. For Gmail: turn on 2-Step Verification for that Google account, then create an app password at myaccount.google.com/apppasswords and paste it below. Your normal Gmail password won't work. These settings are saved on this computer only.</p>
+          <form class="im-form im-email-form" novalidate>
+            <div class="im-email-grid">
+              <label class="im-field"><span>Send from (email address)</span><input name="user" type="email" autocomplete="off" placeholder="restaurant@gmail.com"></label>
+              <label class="im-field"><span>App password</span><input name="pass" type="password" autocomplete="new-password"><small class="im-muted im-pass-hint"></small></label>
+              <label class="im-field"><span>Email server</span><input name="host" placeholder="smtp.gmail.com"></label>
+              <label class="im-field"><span>Port</span><input name="port" type="number" min="1" max="65535" value="465"><small class="im-muted">465 for Gmail. Use 587 only if your provider asks for it.</small></label>
+              <label class="im-field"><span>Sender name shown in the email (optional)</span><input name="from" placeholder="Restaurant IMS &lt;restaurant@gmail.com&gt;"></label>
+              <label class="im-field"><span>Send the test email to</span><input name="to" type="email" placeholder="Leave empty to send it to yourself"></label>
+            </div>
+            <p class="im-form-error im-email-error" role="alert" hidden></p>
+            <div class="im-form-actions">
+              <button type="button" class="im-small-button im-email-test">Send test email</button>
+              <button type="submit" class="im-save im-email-save">Save settings</button>
+            </div>
+          </form>
+        </section>
+        </div>
         <div class="im-tab" data-tab="staff" hidden>
         <section class="im-section" aria-labelledby="im-staff-title">
           <div class="im-section-heading">
@@ -181,6 +207,7 @@
     app.querySelector('.im-add-item').addEventListener('click', () => openItemForm(null));
     app.querySelector('.im-soon-only').addEventListener('change', () => { if (lastDetail) renderBatches(lastDetail); });
     app.querySelector('.im-sust-add').addEventListener('click', openAddWasteForm);
+    setUpEmailForm();
     app.querySelectorAll('form[data-report]').forEach((form) => {
       form.elements.date.max = today();
       form.elements.date.value = today();
@@ -211,6 +238,7 @@
     batches: ['Batches', 'Each delivery is a batch with its own expiry date.'],
     reports: ['Reports', 'End-of-day stock movements and the weekly sustainability summary.'],
     sustainability: ['Sustainability', 'Waste and surplus, ready for charity, fertilizer or recycling.'],
+    email: ['Email settings', 'The account that sends sign-in and password reset codes.'],
     staff: ['Staff accounts', 'Approve new inventory managers, disable accounts and set email addresses.'],
   };
 
@@ -722,6 +750,77 @@
     } catch (error) {
       showMessage(error.message || 'Could not load the report.', true);
     }
+  }
+
+  // ---- Email settings
+  function emailFormValues() {
+    const form = app.querySelector('.im-email-form');
+    const values = {};
+    ['user', 'pass', 'host', 'port', 'from', 'to'].forEach((name) => { values[name] = form.elements[name].value.trim(); });
+    if (!values.host && /@gmail\.com$|@googlemail\.com$/i.test(values.user)) values.host = 'smtp.gmail.com';
+    return values;
+  }
+
+  function renderEmailState(settings) {
+    const state = app.querySelector('.im-email-state');
+    state.textContent = settings.configured ? 'Set up' : (settings.demoMode ? 'Demo mode: codes shown on screen' : 'Not set up');
+    state.className = `im-status im-email-state ${settings.configured ? 'is-active' : 'is-expired'}`;
+    app.querySelector('[data-count="email"]').hidden = settings.configured;
+    app.querySelector('.im-email-notice').hidden = settings.configured || settings.demoMode;
+  }
+
+  async function loadEmailSettings(fillForm) {
+    try {
+      const settings = await window.rims.emailSettings.get();
+      renderEmailState(settings);
+      if (fillForm) {
+        const form = app.querySelector('.im-email-form');
+        form.elements.user.value = settings.user || '';
+        form.elements.host.value = settings.host || '';
+        form.elements.port.value = String(settings.port || 465);
+        form.elements.from.value = settings.from || '';
+        form.elements.pass.value = '';
+        app.querySelector('.im-pass-hint').textContent = settings.hasPassword
+          ? 'A password is saved. Leave this empty to keep it.' : 'Paste the 16-letter app password.';
+      }
+    } catch (error) {
+      showMessage(error.message, true);
+    }
+  }
+
+  function setUpEmailForm() {
+    const form = app.querySelector('.im-email-form');
+    const error = app.querySelector('.im-email-error');
+    const run = async (button, action) => {
+      error.hidden = true;
+      button.disabled = true;
+      try {
+        await action(emailFormValues());
+      } catch (err) {
+        error.textContent = err.message || 'Something went wrong.';
+        error.hidden = false;
+      } finally {
+        button.disabled = false;
+      }
+    };
+    form.elements.user.addEventListener('change', () => {
+      if (!form.elements.host.value && /@(gmail|googlemail)\.com$/i.test(form.elements.user.value)) form.elements.host.value = 'smtp.gmail.com';
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      run(app.querySelector('.im-email-save'), async (values) => {
+        await window.rims.emailSettings.save(values);
+        await loadEmailSettings(true);
+        showMessage('Email settings saved. Use Send test email to check them.', false);
+      });
+    });
+    app.querySelector('.im-email-test').addEventListener('click', (event) => {
+      run(event.currentTarget, async (values) => {
+        const result = await window.rims.emailSettings.test(values);
+        showMessage(`Test email sent to ${result.sentTo}. If it isn't in the inbox within a minute, check the spam folder.`, false);
+      });
+    });
+    loadEmailSettings(true);
   }
 
   function showMessage(message, isError) {

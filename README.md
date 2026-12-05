@@ -1,4 +1,4 @@
-# Restaurant IMS 1.3
+# Restaurant IMS 1.3.1
 
 Desktop app for a restaurant's inventory and orders, backed by a shared PostgreSQL database.
 
@@ -12,6 +12,7 @@ Version 1.3 keeps the screens of version 1.2 and adds the features from version 
 - **Items & restock tab:** add, edit and remove items; record deliveries.
 - **Sustainability section** and an **automatic inventory controller** (see below), plus **Close the day**.
 - **Reports:** an end-of-day inventory report and a weekly sustainability report, both printable.
+- **Email settings tab:** set up the account that sends codes, and send a test email.
 
 ## Roles
 
@@ -41,8 +42,8 @@ The app checks stock when it starts and every 5 minutes. It moves to the sustain
 ### Option A: the ready-made exe (no Node.js needed)
 
 1. Set up or upgrade the database (below).
-2. Double-click **Restaurant IMS 1.3.0 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
-3. Set up email (below), or turn on demo mode.
+2. Double-click **Restaurant IMS 1.3.1 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
+3. Sign Up as the inventory manager, then set up email in the app (below).
 
 ### Option B: from source
 
@@ -84,22 +85,18 @@ After upgrading:
 
 ## Email setup
 
-The app sends codes itself over SMTP. Open the settings file (`C:\Users\<you>\AppData\Roaming\Restaurant IMS\db-config.json`, or click **Open settings file** when the app can't connect) and fill in `smtp`. For Gmail:
+The app sends codes from one email account that you choose. **Until this is set up, no email is sent at all**: password reset doesn't work, and inventory managers sign in without a code (so the first manager can get in and set it up).
 
-```json
-"smtp": {
-  "host": "smtp.gmail.com",
-  "port": 465,
-  "secure": true,
-  "user": "your.address@gmail.com",
-  "pass": "your 16-letter app password",
-  "from": "Restaurant IMS <your.address@gmail.com>"
-}
-```
+1. Use a Gmail account for the restaurant (or your own). Turn on **2-Step Verification** for it in your Google Account → Security.
+2. Go to **myaccount.google.com/apppasswords**, create an app password (any name, e.g. "Restaurant IMS") and copy the 16 letters. Your normal Gmail password won't work.
+3. Sign in to the app as an inventory manager, open **Email settings**, enter the Gmail address and the app password, and click **Send test email**. If it fails, the box shows the mail server's exact answer.
+4. Click **Save settings**. From now on managers get a sign-in code by email, and Forgot password works.
 
-Gmail needs an **app password**, not your normal password: turn on 2-Step Verification for the Google account, then create one at myaccount.google.com → Security → App passwords. For port 587, set `"port": 587` and `"secure": false` (the app then upgrades the connection with STARTTLS). Restart the app after changing the file.
+The settings are saved on that computer only (the app password is encrypted with Windows secure storage). Each computer that runs the app needs them once. If a code doesn't arrive within a minute, check the spam folder.
 
-**Demo mode (no email):** set `"showCodesWithoutEmail": true` and the app shows each code in a pop-up instead of emailing it. Use this only for demonstrations, as anyone at the computer could then reset a password.
+**Demo mode:** `"showCodesWithoutEmail": true` in `db-config.json` shows each code in a pop-up on the screen. **No email is sent in demo mode.** It only applies while email isn't set up.
+
+**Testing all three roles with one inbox:** each account needs its own email address, but Gmail delivers `you+rec@gmail.com`, `you+kitchen@gmail.com` and `you+manager@gmail.com` to `you@gmail.com`.
 
 ## Project layout
 

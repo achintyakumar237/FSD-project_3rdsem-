@@ -57,6 +57,16 @@ function loadConfig(dir) {
   return config;
 }
 
+// Saves the email (smtp) settings into db-config.json, keeping everything else in the file
+function saveSmtp(smtp) {
+  let saved = {};
+  try { saved = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '')); } catch { /* rewrite */ }
+  saved.smtp = smtp;
+  fs.writeFileSync(configPath, JSON.stringify(saved, null, 2));
+  config.smtp = { ...DEFAULTS.smtp, ...smtp };
+  return config.smtp;
+}
+
 function connectionSettings() {
   const { host, port, database, user, password } = config;
   // Use this computer's time zone, so "today" and expiry dates match the restaurant's calendar
@@ -171,4 +181,4 @@ async function close() {
   if (pool) await pool.end().catch(() => {});
 }
 
-module.exports = { connect, close, api, managerRequest, runController, MANAGER_REQUESTS, getConfig: () => config, getConfigPath: () => configPath };
+module.exports = { connect, close, api, managerRequest, runController, saveSmtp, MANAGER_REQUESTS, getConfig: () => config, getConfigPath: () => configPath };

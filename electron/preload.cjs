@@ -84,6 +84,11 @@ contextBridge.exposeInMainWorld('rims', {
   onTwoStepCode: (handler) => { twoStepHandler = handler; },
   // Inventory manager requests (see MANAGER_REQUESTS in electron/db.cjs)
   manager: (name, args) => invoke('rims:manager', name, args),
+  emailSettings: {
+    get: () => invoke('rims:email-settings:get'),
+    save: (form) => invoke('rims:email-settings:save', form),
+    test: (form) => invoke('rims:email-settings:test', form),
+  },
   getRememberedLogin: () => invoke('rims:remembered-login:get'),
   setRememberPassword: async (enabled) => {
     rememberPassword = Boolean(enabled);

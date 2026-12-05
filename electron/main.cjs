@@ -3,7 +3,7 @@ const { app, BrowserWindow, Menu, ipcMain, dialog, shell, safeStorage } = requir
 const fs = require('fs');
 const path = require('path');
 const db = require('./db.cjs');
-const { sendCode } = require('./mailer.cjs');
+const { sendCode, sendTest, isConfigured } = require('./mailer.cjs');
 
 function rememberedLoginPath() {
   return path.join(app.getPath('userData'), 'remembered-login.json');
@@ -129,6 +129,14 @@ ipcMain.handle('rims:login', async (event, id, password) => {
   const result = await db.api.login(id, password);
   if (result && result.twoFactor) {
     const { challengeId, email, name, code } = result.twoFactor;
+    const config = db.getConfig();
+    if (!isConfigured(config.smtp) && !config.showCodesWithoutEmail) {
+      // Email isn't set up yet, so a code can't be delivered. Let the manager in (so they can
+      // set up email); the dashboard shows a warning until it is.
+      const user = await db.api.verifyLoginCode(challengeId, code);
+      if (user && !user.error) sessions.set(event.sender.id, user);
+      return user;
+    }
     await sendCode(db.getConfig(), { to: email, name, code, purpose: 'login_2fa' });
     pendingCodes.set(event.sender.id, challengeId);
     return { twoFactor: { email: maskEmail(email) } };
@@ -158,6 +166,59 @@ ipcMain.handle('rims:password-reset:request', async (_event, { login } = {}) => 
     await sendCode(db.getConfig(), { to: result.email, name: result.name, code: result.code, purpose: 'password_reset' });
   }
   return { sent: true };
+});
+// Email settings: only a signed-in inventory manager can see or change them
+function requireManager(event) {
+  const user = sessions.get(event.sender.id);
+  if (!user) throw new Error('Your session has ended. Sign in again.');
+  if (user.role !== 'manager') throw new Error('Only an inventory manager can do this.');
+  return user;
+}
+function readSmtpForm(form = {}, current = {}) {
+  const port = Number(form.port) || 465;
+  const smtp = {
+    host: String(form.host || '').trim(),
+    port,
+    secure: port !== 587 && port !== 25, // 587 and 25 start plain and switch to TLS (STARTTLS)
+    user: String(form.user || '').trim(),
+    from: String(form.from || '').trim(),
+    pass: '',
+    passEncrypted: current.passEncrypted || '',
+  };
+  if (form.pass) {
+    if (safeStorage.isEncryptionAvailable()) {
+      smtp.passEncrypted = safeStorage.encryptString(String(form.pass)).toString('base64');
+    } else {
+      smtp.pass = String(form.pass);
+      smtp.passEncrypted = '';
+    }
+  } else if (current.pass) {
+    smtp.pass = current.pass;
+  }
+  if (smtp.host && !/^[a-z0-9.-]+$/i.test(smtp.host)) throw new Error('Enter the server name only, for example smtp.gmail.com.');
+  if (smtp.user && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(smtp.user)) throw new Error('Enter the full email address you send from.');
+  return smtp;
+}
+ipcMain.handle('rims:email-settings:get', (event) => {
+  requireManager(event);
+  const { smtp, showCodesWithoutEmail } = db.getConfig();
+  return {
+    host: smtp.host, port: smtp.port, user: smtp.user, from: smtp.from,
+    hasPassword: Boolean(smtp.pass || smtp.passEncrypted),
+    configured: isConfigured(smtp), demoMode: Boolean(showCodesWithoutEmail),
+  };
+});
+ipcMain.handle('rims:email-settings:save', (event, form) => {
+  requireManager(event);
+  db.saveSmtp(readSmtpForm(form, db.getConfig().smtp));
+  return { ok: true };
+});
+ipcMain.handle('rims:email-settings:test', async (event, form) => {
+  const user = requireManager(event);
+  const smtp = readSmtpForm(form, db.getConfig().smtp);
+  const to = String(form?.to || '').trim() || smtp.user;
+  await sendTest(smtp, to);
+  return { sentTo: to };
 });
 ipcMain.handle('rims:password-reset:confirm', async (_event, { login, code, password } = {}) => {
   const result = await db.api.resetPassword(String(login || ''), String(code || ''), String(password || ''));
