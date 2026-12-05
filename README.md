@@ -1,31 +1,48 @@
-# Restaurant IMS 1.2
+# Restaurant IMS 1.3
 
 Desktop app for a restaurant's inventory and orders, backed by a shared PostgreSQL database.
 
-Version 1.2 combines version 1.1 (PostgreSQL) with the team's additions:
+Version 1.3 keeps the screens of version 1.2 and adds the features from version 2:
 
-- **Sign Up** from the login screen: receptionist, kitchen staff, or the first inventory manager.
-- **Remember password** on the login screen, encrypted with Windows secure storage. It fills the login fields but never signs in by itself.
-- **Inventory manager dashboard**: low-stock alerts, stock counts that can be corrected, an audit trail, daily usage over the last 8 weeks, and a recommended stock level for today based on the average for this weekday.
+- **Email on every account, and Forgot password.** A 6-digit code is emailed; it works once, for 15 minutes, with 5 tries.
+- **Two-step sign-in for inventory managers.** After the password, a code is emailed to the manager.
+- **More than one inventory manager.** The first manager can sign in at once; later ones wait until a manager approves them.
+- **Staff accounts tab:** approve or decline managers, disable or re-enable any account, set email addresses.
+- **Batches with expiry dates.** Each delivery is a batch. Orders use the batch that expires first.
+- **Items & restock tab:** add, edit and remove items; record deliveries.
+- **Sustainability section** and an **automatic inventory controller** (see below), plus **Close the day**.
+- **Reports:** an end-of-day inventory report and a weekly sustainability report, both printable.
 
 ## Roles
 
 | Role | Can do |
 |---|---|
 | Receptionist | View stock, take orders, follow orders |
-| Kitchen staff | Start and complete orders. Completing deducts stock. |
-| Inventory manager | Stock dashboard: correct counts, see low stock, usage and history |
+| Kitchen staff | Start and complete orders. Completing takes stock from the soonest-expiring batch. |
+| Inventory manager | Everything on the manager dashboard: stock counts, items, restocking, batches, sustainability, reports, staff accounts |
 
-Demo logins: receptionist `REC001` / `rec123`, kitchen `KIT001` / `kit123`.
-There is no demo manager. Create one with **Sign Up** (only the first manager can sign up this way).
+Demo logins: receptionist `REC001` / `rec123`, kitchen `KIT001` / `kit123` (emails `rec001@restaurant.test` and `kit001@restaurant.test`).
+There is no demo manager. Create one with **Sign Up**.
+
+## The inventory controller
+
+The app checks stock when it starts and every 5 minutes. It moves to the sustainability section:
+
+| Stock | Goes to sustainability as |
+|---|---|
+| Hot-storage stock received on an earlier day | Edible (or biodegradable, if the item can't be eaten) |
+| Cold-storage batches on or past their expiry date | Biodegradable |
+| Cold-storage batches held 30 days or more | Edible (or biodegradable) |
+
+**Close the day** on the Sustainability tab also moves today's hot-storage stock. **Clear section** empties it at the end of the week: edible entries go to charity, biodegradable entries become fertilizer, and the rest is recycled.
 
 ## Running the app
 
 ### Option A: the ready-made exe (no Node.js needed)
 
-1. Set up the database (below).
-2. Double-click **Restaurant IMS 1.2.0 Portable.exe**. Windows may say "Windows protected your PC", because the file isn't digitally signed. Click **More info**, then **Run anyway**.
-3. The first time, if it can't connect, click **Open settings file** and enter your database password. The settings file is `C:\Users\<you>\AppData\Roaming\Restaurant IMS\db-config.json`, the same one earlier versions used.
+1. Set up or upgrade the database (below).
+2. Double-click **Restaurant IMS 1.3.0 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
+3. Set up email (below), or turn on demo mode.
 
 ### Option B: from source
 
@@ -44,30 +61,58 @@ In pgAdmin: create a database called `restaurant_ims`, select it, open **Tools �
 ALTER ROLE rims_app PASSWORD 'rims123';
 ```
 
-`schema.sql` already includes the sign-up and inventory manager functions. You don't need to run the migration files on a new database. **Running `schema.sql` deletes all existing data.**
+`schema.sql` includes every migration. **Running `schema.sql` deletes all existing data.**
 
-### Existing database from version 1.1 (keeping its data)
-Run these two files in order in the Query Tool, instead of `schema.sql`:
+### Upgrading a database from version 1.2 (keeping its data)
+Run these files in order in the Query Tool, instead of `schema.sql`:
 
-1. `database/migrations/001_staff_signup.sql`
-2. `database/migrations/002_inventory_usage_recommendations.sql`
+1. `database/migrations/003_email_password_reset.sql`
+2. `database/migrations/004_manager_two_step_login.sql`
+3. `database/migrations/005_staff_approval.sql`
+4. `database/migrations/006_batches_and_items.sql`
+5. `database/migrations/007_sustainability.sql`
+6. `database/migrations/008_reports.sql`
 
-If you already ran them with the team's earlier version, there's nothing to do.
+Each file runs as one transaction: if one fails, nothing in it is applied, and you can fix the problem and run it again.
 
-## What changed in 1.2 compared with the team's version
+Coming from version 1.1, run `001_staff_signup.sql` and `002_inventory_usage_recommendations.sql` first.
 
-- **Sign-out and restart always go back to the login screen.** Before, the manager's account reopened as the kitchen board after a restart or sign-out.
-- **The backend remembers who logged in to each window** and uses that for every action. Before, the page sent a staff ID, so any window could claim to be the manager.
-- **Error messages are clean.** "Error invoking remote method…" is no longer shown in front of them.
-- **A saved password can't be revealed with the eye icon.** Retype the password to use the icon again. This stops the next person at the computer from reading it.
-- **"Remember password" sits above the Sign in button**, where it belongs.
-- **The manager's "Updated … to …" message stays visible.** Before, the automatic refresh after saving cleared it straight away.
-- **`schema.sql` no longer resets the `rims_app` password** to `change_me_rims` each time it runs.
-- **`schema.sql` includes both migrations**, so a new database needs one file.
+After upgrading:
+- Each item's current stock becomes one batch received today, with an expiry date from its shelf life. Correct the dates on the **Batches** tab if you know them.
+- Existing accounts have no email address, so they can't use Forgot password, and a manager without an email signs in without a code. A manager can add emails on the **Staff accounts** tab.
+- From the next day, hot-storage stock left over is moved out automatically. Use **Restock** for each day's fresh delivery.
+
+## Email setup
+
+The app sends codes itself over SMTP. Open the settings file (`C:\Users\<you>\AppData\Roaming\Restaurant IMS\db-config.json`, or click **Open settings file** when the app can't connect) and fill in `smtp`. For Gmail:
+
+```json
+"smtp": {
+  "host": "smtp.gmail.com",
+  "port": 465,
+  "secure": true,
+  "user": "your.address@gmail.com",
+  "pass": "your 16-letter app password",
+  "from": "Restaurant IMS <your.address@gmail.com>"
+}
+```
+
+Gmail needs an **app password**, not your normal password: turn on 2-Step Verification for the Google account, then create one at myaccount.google.com → Security → App passwords. For port 587, set `"port": 587` and `"secure": false` (the app then upgrades the connection with STARTTLS). Restart the app after changing the file.
+
+**Demo mode (no email):** set `"showCodesWithoutEmail": true` and the app shows each code in a pop-up instead of emailing it. Use this only for demonstrations, as anyone at the computer could then reset a password.
+
+## Project layout
+
+| Folder | What's in it |
+|---|---|
+| `database/` | PostgreSQL: tables, rules and every operation as `api_` functions (the backend's logic). `migrations/` upgrades an existing database. |
+| `electron/` | The desktop app's backend: `main.cjs` (windows, sessions, the controller timer), `db.cjs` (database connection and the list of allowed requests), `preload.cjs` (the bridge the screens use), `smtp.cjs` and `mailer.cjs` (sending codes). |
+| `dist/` | The frontend: the receptionist and kitchen screens (`assets/`), and the added screens: `signup.js`, `password-reset.js`, `two-step.js`, `inventory-manager.js`. |
 
 ## Known limits
 
-- The first person to sign up as inventory manager gets that role. On a new database, create the manager account straight away.
 - "Remember password" is per computer: the last person who ticked it is the one remembered.
 - The portable exe unpacks itself on every launch, so it takes a few seconds to open. The installer (`npm run dist` on Windows) opens faster.
 - **Reset demo data** wipes the shared database for everyone.
+- Dates follow the computer's time zone. All computers sharing one database should use the same time zone.
+- Removing an item writes off its remaining stock. Its history stays in reports.
