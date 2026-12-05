@@ -186,11 +186,23 @@ function friendlyError(err) {
   return err.message || String(err);
 }
 
+// ---- automatic inventory controller -----------------------------------------
+// Every 5 minutes: hot stock from an earlier day, expired cold stock and cold stock
+// held 30 days go to the sustainability section. Open windows refresh by themselves.
+const CONTROLLER_INTERVAL_MS = 5 * 60 * 1000;
+let controllerTimer = null;
+function startController() {
+  const run = () => db.runController().catch((err) => console.error('Inventory controller:', err.message));
+  run();
+  if (!controllerTimer) controllerTimer = setInterval(run, CONTROLLER_INTERVAL_MS);
+}
+
 // ---- start-up: connect before opening any window ---------------------------
 async function connectWithPrompt() {
   for (;;) {
     try {
       await db.connect(app.getPath('userData'), broadcastChange);
+      startController();
       return true;
     } catch (err) {
       const { response } = await dialog.showMessageBox({
@@ -233,4 +245,4 @@ app.whenReady().then(async () => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
-app.on('before-quit', () => { db.close(); });
+app.on('before-quit', () => { clearInterval(controllerTimer); db.close(); });

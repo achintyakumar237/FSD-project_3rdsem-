@@ -31,6 +31,7 @@
         <a href="#" data-tab="stock">Stock</a>
         <a href="#" data-tab="items">Items &amp; restock</a>
         <a href="#" data-tab="batches">Batches <span class="im-nav-count is-warning" data-count="batches" hidden></span></a>
+        <a href="#" data-tab="sustainability">Sustainability <span class="im-nav-count is-neutral" data-count="sustainability" hidden></span></a>
         <a href="#" data-tab="usage">Usage history</a>
         <a href="#" data-tab="history">Adjustment history</a>
         <a href="#" data-tab="staff">Staff accounts <span class="im-nav-count" data-count="staff" hidden></span></a>
@@ -107,6 +108,21 @@
           <div class="im-batches-list"></div>
         </section>
         </div>
+        <div class="im-tab" data-tab="sustainability" hidden>
+        <section class="im-section" aria-labelledby="im-sust-title">
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow">WASTE AND SURPLUS</p><h2 id="im-sust-title">Sustainability section</h2></div>
+            <div class="im-heading-actions">
+              <button class="im-small-button im-sust-add" type="button">Log other waste</button>
+              <button class="im-small-button im-close-day" type="button">Close the day</button>
+              <button class="im-save im-sust-clear" type="button">Clear section</button>
+            </div>
+          </div>
+          <p class="im-usage-note">Stock that can't be used goes here. Every 5 minutes the app moves hot-storage stock from earlier days, expired cold stock, and cold stock held for 30 days. When you clear the section, edible items go to charity, biodegradable items become fertilizer, and the rest is recycled.</p>
+          <div class="im-sust-summary"></div>
+          <div class="im-sust-list"></div>
+        </section>
+        </div>
         <div class="im-tab" data-tab="staff" hidden>
         <section class="im-section" aria-labelledby="im-staff-title">
           <div class="im-section-heading">
@@ -139,6 +155,9 @@
     showTab('overview');
     app.querySelector('.im-add-item').addEventListener('click', () => openItemForm(null));
     app.querySelector('.im-soon-only').addEventListener('change', () => { if (lastDetail) renderBatches(lastDetail); });
+    app.querySelector('.im-sust-add').addEventListener('click', openAddWasteForm);
+    app.querySelector('.im-close-day').addEventListener('click', closeDay);
+    app.querySelector('.im-sust-clear').addEventListener('click', clearSustainability);
     app.querySelector('.im-dialog-cancel').addEventListener('click', () => app.querySelector('.im-dialog').close());
     app.querySelector('.im-signout').addEventListener('click', () => window.location.reload());
     app.querySelector('.im-refresh').addEventListener('click', () => refresh({ clearMessage: true }).catch(() => {}));
@@ -156,6 +175,7 @@
     history: ['Adjustment history', 'Every change to stock, newest first.'],
     items: ['Items and restocking', 'Add new items, change their settings, and record deliveries.'],
     batches: ['Batches', 'Each delivery is a batch with its own expiry date.'],
+    sustainability: ['Sustainability', 'Waste and surplus, ready for charity, fertilizer or recycling.'],
     staff: ['Staff accounts', 'Approve new inventory managers, disable accounts and set email addresses.'],
   };
 
@@ -451,9 +471,132 @@
           return `${batch.itemName} batch updated.`;
         },
       }));
-      actions.append(edit);
+      const move = node('button', 'im-small-button', 'Move out');
+      move.type = 'button';
+      move.addEventListener('click', () => openForm({
+        title: `Move ${batch.itemName} to sustainability`,
+        submitLabel: 'Move out of stock',
+        fields: [
+          { name: 'quantity', label: `Quantity (${batch.unit}, up to ${formatQuantity(batch.qty)})`, type: 'number',
+            min: 1, max: batch.qty, value: batch.qty, required: true },
+          { name: 'category', label: 'Category', type: 'select', value: 'biodegradable', options: CATEGORY_OPTIONS },
+        ],
+        onSubmit: async (v) => {
+          await window.rims.manager('moveToSustainability', { batchId: batch.id, ...v });
+          return `Moved ${v.quantity} ${batch.unit} of ${batch.itemName} to sustainability.`;
+        },
+      }));
+      actions.append(edit, move);
       row.append(node('td', 'im-strong', batch.itemName), node('td', '', `${formatQuantity(batch.qty)} ${batch.unit}`),
         node('td', '', formatDate(batch.receivedOn)), node('td', '', formatDate(batch.expiresOn)), status, actions);
+      body.append(row);
+    });
+    table.append(body);
+    container.append(table);
+  }
+
+  // ---- Sustainability
+  const CATEGORY_OPTIONS = [
+    ['edible', 'Edible (goes to charity)'],
+    ['biodegradable', 'Biodegradable (becomes fertilizer)'],
+    ['non_biodegradable', 'Non-biodegradable (recycled)'],
+  ];
+  const CATEGORY_LABELS = { edible: 'Edible', biodegradable: 'Biodegradable', non_biodegradable: 'Non-biodegradable' };
+  const USE_LABELS = { charity: 'charity', fertilizer: 'fertilizer', recycling: 'recycling' };
+  const REASON_LABELS = { manual: 'Moved by hand', end_of_day: 'End of day (hot storage)', expired: 'Expired', max_hold_period: 'Held 30 days' };
+  const formatDateTime = (value) => new Date(value).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+
+  function openAddWasteForm() {
+    openForm({
+      title: 'Log other waste',
+      submitLabel: 'Add to section',
+      fields: [
+        { name: 'description', label: 'What is it?', required: true, hint: 'For example: cardboard boxes, used cooking oil' },
+        { name: 'quantity', label: 'Quantity', type: 'number', min: 1, value: 1, required: true },
+        { name: 'unit', label: 'Unit', value: 'pcs', required: true },
+        { name: 'category', label: 'Category', type: 'select', value: 'non_biodegradable', options: CATEGORY_OPTIONS },
+      ],
+      onSubmit: async (v) => {
+        await window.rims.manager('addSustainability', v);
+        return `${v.description} added to the sustainability section.`;
+      },
+    });
+  }
+
+  function closeDay() {
+    if (!window.confirm('Close the day? All hot-storage stock left today will move to the sustainability section. Do this after the kitchen has finished for the day.')) return;
+    let moved = null;
+    runAction(async () => { moved = await window.rims.manager('closeDay', { closeDay: true }); }, '').then((ok) => {
+      if (!ok || !moved) return;
+      const total = moved.hotEndOfDay + moved.coldExpired + moved.coldHeld30Days;
+      showMessage(total === 0 ? 'Day closed. Nothing needed to be moved.'
+        : `Day closed. Moved ${moved.hotEndOfDay} hot batch${moved.hotEndOfDay === 1 ? '' : 'es'}` +
+          (moved.coldExpired ? `, ${moved.coldExpired} expired cold batch${moved.coldExpired === 1 ? '' : 'es'}` : '') +
+          (moved.coldHeld30Days ? `, ${moved.coldHeld30Days} batch${moved.coldHeld30Days === 1 ? '' : 'es'} held 30 days` : '') +
+          ' to sustainability.', false);
+    });
+  }
+
+  function clearSustainability() {
+    if (!window.confirm('Clear the sustainability section? Edible items go to charity, biodegradable items become fertilizer, and the rest is recycled. Do this once the items have actually left the restaurant.')) return;
+    let result = null;
+    runAction(async () => { result = await window.rims.manager('clearSustainability'); }, '').then((ok) => {
+      if (!ok || !result) return;
+      const parts = Object.entries(result).map(([use, n]) => `${n} to ${USE_LABELS[use] || use}`);
+      showMessage(`Section cleared: ${parts.join(', ')}.`, false);
+    });
+  }
+
+  function renderSustainability(data) {
+    const open = data.open || [];
+    const count = app.querySelector('[data-count="sustainability"]');
+    count.textContent = String(open.length);
+    count.hidden = open.length === 0;
+    app.querySelector('.im-sust-clear').disabled = open.length === 0;
+
+    const summary = app.querySelector('.im-sust-summary');
+    summary.replaceChildren();
+    Object.keys(CATEGORY_LABELS).forEach((category) => {
+      const entries = open.filter((x) => x.category === category);
+      const totals = {};
+      entries.forEach((x) => { totals[x.unit] = (totals[x.unit] || 0) + x.qty; });
+      const card = node('div', `im-sust-card is-${category}`);
+      card.append(node('span', 'im-sust-card-label', CATEGORY_LABELS[category]),
+        node('strong', '', entries.length ? Object.entries(totals).map(([u, q]) => `${formatQuantity(q)} ${u}`).join(' + ') : 'Empty'),
+        node('span', 'im-muted', `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}`));
+      summary.append(card);
+    });
+    const last = node('p', 'im-muted im-sust-last', data.lastClearance ? `Last cleared ${formatDateTime(data.lastClearance)}.` : 'Not cleared yet.');
+    summary.append(last);
+
+    const container = app.querySelector('.im-sust-list');
+    container.replaceChildren();
+    if (!open.length) {
+      container.append(node('p', 'im-empty', 'The section is empty. Use Move out on the Batches tab, or Log other waste, to add something.'));
+      return;
+    }
+    const table = document.createElement('table');
+    table.className = 'im-usage-table im-sust-table';
+    table.innerHTML = '<thead><tr><th scope="col">What</th><th scope="col">Quantity</th><th scope="col">Why</th><th scope="col">Moved</th><th scope="col">Category</th></tr></thead>';
+    const body = document.createElement('tbody');
+    open.forEach((entry) => {
+      const row = document.createElement('tr');
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', `Category for ${entry.description}`);
+      CATEGORY_OPTIONS.forEach(([value]) => {
+        const option = document.createElement('option');
+        option.value = value; option.textContent = CATEGORY_LABELS[value];
+        select.append(option);
+      });
+      select.value = entry.category;
+      select.addEventListener('change', () => runAction(
+        () => window.rims.manager('setSustainabilityCategory', { id: entry.id, category: select.value }),
+        `${entry.description} is now ${CATEGORY_LABELS[select.value].toLowerCase()}.`));
+      const categoryCell = node('td');
+      categoryCell.append(select);
+      row.append(node('td', 'im-strong', entry.description), node('td', '', `${formatQuantity(entry.qty)} ${entry.unit}`),
+        node('td', '', REASON_LABELS[entry.reason] || entry.reason),
+        node('td', '', `${formatDateTime(entry.movedAt)} · ${entry.movedBy}`), categoryCell);
       body.append(row);
     });
     table.append(body);
@@ -719,10 +862,11 @@
     if (!user || user.role !== 'manager') return;
     loading = true;
     try {
-      const [snapshot, staff, detail] = await Promise.all([
+      const [snapshot, staff, detail, sustainability] = await Promise.all([
         window.rims.inventoryManagerSnapshot(user.id),
         window.rims.manager('staffList'),
         window.rims.manager('stockDetail'),
+        window.rims.manager('sustainability'),
       ]);
       lastSnapshot = snapshot;
       lastDetail = detail;
@@ -730,6 +874,7 @@
       renderStaff(staff || [], user);
       renderItems(detail);
       renderBatches(detail);
+      renderSustainability(sustainability);
       if (clearMessage) showMessage('', false);
     } catch (error) {
       showMessage(databaseMessage(error), true);

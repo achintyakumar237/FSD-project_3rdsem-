@@ -634,3 +634,19 @@
 .im-form-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .im-section-heading .im-check { flex: 0 0 auto; max-width: none; white-space: nowrap; }
 .im-check input { width: 16px; height: 16px; margin: 0; accent-color: #27895c; }
+
+/* Sustainability */
+.im-nav-count.is-neutral { background: #4e5b72; }
+.im-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.im-heading-actions .im-small-button { min-height: 39px; }
+.im-sust-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 4px 0 18px; }
+.im-sust-card { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid #e0e5ed; border-left-width: 4px; border-radius: 10px; background: #fff; }
+.im-sust-card strong { font-size: 18px; color: #17233c; }
+.im-sust-card-label { font-size: 12px; font-weight: 800; color: #4e5b72; }
+.im-sust-card.is-edible { border-left-color: #27895c; }
+.im-sust-card.is-biodegradable { border-left-color: #9a6a2f; }
+.im-sust-card.is-non_biodegradable { border-left-color: #3f6fb5; }
+.im-sust-last { grid-column: 1 / -1; margin: 0; font-size: 12px; }
+.im-sust-table select { min-height: 32px; padding: 4px 8px; border: 1px solid #cbd3df; border-radius: 8px; font: inherit; font-size: 13px; background: #fff; }
+.im-sust-table td:last-child { font-weight: 400; }
+@media (max-width: 760px) { .im-sust-summary { grid-template-columns: 1fr; } }

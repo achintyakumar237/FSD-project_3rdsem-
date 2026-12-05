@@ -140,7 +140,20 @@ const MANAGER_REQUESTS = {
   saveItem: { fn: 'api_save_item', args: ['itemId', 'name', 'storage', 'unit', 'low', 'shelfLifeDays', 'edible'],
     casts: { 5: '::int', 6: '::int', 7: '::boolean' } },
   deleteItem: { fn: 'api_delete_item', args: ['itemId'] },
+  sustainability: { fn: 'api_sustainability', args: [] },
+  moveToSustainability: { fn: 'api_move_to_sustainability', args: ['batchId', 'quantity', 'category'],
+    casts: { 1: '::bigint', 2: '::int' } },
+  addSustainability: { fn: 'api_add_sustainability', args: ['description', 'quantity', 'unit', 'category'],
+    casts: { 2: '::int' } },
+  setSustainabilityCategory: { fn: 'api_set_sustainability_category', args: ['id', 'category'], casts: { 1: '::int' } },
+  clearSustainability: { fn: 'api_clear_sustainability', args: [] },
+  closeDay: { fn: 'api_run_controller', args: ['closeDay'], casts: { 1: '::boolean' } },
 };
+
+// The automatic inventory controller (no staff member: moves only what the rules say must go)
+function runController() {
+  return one('SELECT rims.api_run_controller(NULL, FALSE) AS r');
+}
 
 function managerRequest(name, managerId, args = {}) {
   const request = MANAGER_REQUESTS[name];
@@ -156,4 +169,4 @@ async function close() {
   if (pool) await pool.end().catch(() => {});
 }
 
-module.exports = { connect, close, api, managerRequest, MANAGER_REQUESTS, getConfig: () => config, getConfigPath: () => configPath };
+module.exports = { connect, close, api, managerRequest, runController, MANAGER_REQUESTS, getConfig: () => config, getConfigPath: () => configPath };
