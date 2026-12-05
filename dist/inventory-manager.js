@@ -32,6 +32,7 @@
         <a href="#" data-tab="items">Items &amp; restock</a>
         <a href="#" data-tab="batches">Batches <span class="im-nav-count is-warning" data-count="batches" hidden></span></a>
         <a href="#" data-tab="sustainability">Sustainability <span class="im-nav-count is-neutral" data-count="sustainability" hidden></span></a>
+        <a href="#" data-tab="reports">Reports</a>
         <a href="#" data-tab="usage">Usage history</a>
         <a href="#" data-tab="history">Adjustment history</a>
         <a href="#" data-tab="staff">Staff accounts <span class="im-nav-count" data-count="staff" hidden></span></a>
@@ -123,6 +124,30 @@
           <div class="im-sust-list"></div>
         </section>
         </div>
+        <div class="im-tab" data-tab="reports" hidden>
+        <section class="im-section im-report-controls" aria-labelledby="im-reports-title">
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow">REPORTS</p><h2 id="im-reports-title">Choose a report</h2></div>
+          </div>
+          <div class="im-report-forms">
+            <form class="im-form-inline" data-report="daily">
+              <label class="im-field"><span>End-of-day inventory report for</span><input type="date" name="date" required></label>
+              <button class="im-save" type="submit">Show day</button>
+            </form>
+            <form class="im-form-inline" data-report="weekly">
+              <label class="im-field"><span>Weekly sustainability report, week ending</span><input type="date" name="date" required></label>
+              <button class="im-save" type="submit">Show week</button>
+            </form>
+          </div>
+        </section>
+        <section class="im-section im-report" aria-live="polite" hidden>
+          <div class="im-section-heading">
+            <div><p class="im-eyebrow im-report-kind"></p><h2 class="im-report-title"></h2></div>
+            <button class="im-small-button im-print" type="button">Print</button>
+          </div>
+          <div class="im-report-body"></div>
+        </section>
+        </div>
         <div class="im-tab" data-tab="staff" hidden>
         <section class="im-section" aria-labelledby="im-staff-title">
           <div class="im-section-heading">
@@ -156,6 +181,15 @@
     app.querySelector('.im-add-item').addEventListener('click', () => openItemForm(null));
     app.querySelector('.im-soon-only').addEventListener('change', () => { if (lastDetail) renderBatches(lastDetail); });
     app.querySelector('.im-sust-add').addEventListener('click', openAddWasteForm);
+    app.querySelectorAll('form[data-report]').forEach((form) => {
+      form.elements.date.max = today();
+      form.elements.date.value = today();
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        showReport(form.dataset.report, form.elements.date.value);
+      });
+    });
+    app.querySelector('.im-print').addEventListener('click', () => window.print());
     app.querySelector('.im-close-day').addEventListener('click', closeDay);
     app.querySelector('.im-sust-clear').addEventListener('click', clearSustainability);
     app.querySelector('.im-dialog-cancel').addEventListener('click', () => app.querySelector('.im-dialog').close());
@@ -175,6 +209,7 @@
     history: ['Adjustment history', 'Every change to stock, newest first.'],
     items: ['Items and restocking', 'Add new items, change their settings, and record deliveries.'],
     batches: ['Batches', 'Each delivery is a batch with its own expiry date.'],
+    reports: ['Reports', 'End-of-day stock movements and the weekly sustainability summary.'],
     sustainability: ['Sustainability', 'Waste and surplus, ready for charity, fertilizer or recycling.'],
     staff: ['Staff accounts', 'Approve new inventory managers, disable accounts and set email addresses.'],
   };
@@ -496,6 +531,11 @@
   }
 
   // ---- Sustainability
+  const HISTORY_LABELS = {
+    ORDER_COMPLETED: 'Used by an order', MANUAL_ADJUSTMENT: 'Stock count corrected', RESTOCK: 'Restocked',
+    BATCH_CORRECTION: 'Batch corrected', ITEM_REMOVED: 'Item removed', MOVED_TO_SUSTAINABILITY: 'Moved to sustainability',
+    DEMO_RESET: 'Demo data reset',
+  };
   const CATEGORY_OPTIONS = [
     ['edible', 'Edible (goes to charity)'],
     ['biodegradable', 'Biodegradable (becomes fertilizer)'],
@@ -601,6 +641,87 @@
     });
     table.append(body);
     container.append(table);
+  }
+
+  // ---- Reports
+  function cell(tag, text, className) {
+    const el = node(tag, className || '', text);
+    return el;
+  }
+  function reportTable(headers, rows, numericFrom) {
+    const table = document.createElement('table');
+    table.className = 'im-usage-table im-report-table';
+    const head = document.createElement('tr');
+    headers.forEach((h, i) => { const th = cell('th', h, i >= numericFrom ? 'is-number' : ''); th.scope = 'col'; head.append(th); });
+    const thead = document.createElement('thead'); thead.append(head);
+    const body = document.createElement('tbody');
+    rows.forEach((values) => {
+      const tr = document.createElement('tr');
+      values.forEach((v, i) => tr.append(cell('td', String(v), i >= numericFrom ? 'is-number' : '')));
+      body.append(tr);
+    });
+    table.append(thead, body);
+    return table;
+  }
+  function stat(label, value) {
+    const box = node('div', 'im-report-stat');
+    box.append(node('strong', '', String(value)), node('span', 'im-muted', label));
+    return box;
+  }
+
+  async function showReport(kind, date) {
+    const section = app.querySelector('.im-report');
+    const body = app.querySelector('.im-report-body');
+    try {
+      const report = await window.rims.manager(kind === 'daily' ? 'dailyReport' : 'weeklyReport',
+        kind === 'daily' ? { date } : { weekEnd: date });
+      body.replaceChildren();
+      section.hidden = false;
+      if (kind === 'daily') {
+        app.querySelector('.im-report-kind').textContent = 'END-OF-DAY INVENTORY REPORT';
+        app.querySelector('.im-report-title').textContent = formatDate(report.date);
+        const stats = node('div', 'im-report-stats');
+        const sum = (key) => report.items.reduce((n, item) => n + (item[key] ? 1 : 0), 0);
+        stats.append(stat('orders placed', report.ordersPlaced), stat('orders completed', report.ordersCompleted),
+          stat('items restocked', sum('restocked')), stat('items moved to sustainability', sum('movedOut')));
+        body.append(stats);
+        const fmt = (n, unit) => (n ? `${formatQuantity(n)} ${unit}` : '—');
+        body.append(reportTable(['Item', 'Storage', 'Restocked', 'Used by orders', 'Moved out', 'Corrections', 'Closing stock'],
+          report.items.map((i) => [i.name, i.storage, fmt(i.restocked, i.unit), fmt(i.used, i.unit), fmt(i.movedOut, i.unit),
+            i.adjusted ? `${i.adjusted > 0 ? '+' : ''}${formatQuantity(i.adjusted)} ${i.unit}` : '—',
+            `${formatQuantity(i.closingStock)} ${i.unit}${i.closingStock <= i.low ? ' (low)' : ''}`]), 2));
+        body.append(node('h3', 'im-report-subtitle', 'Moved to the sustainability section'));
+        body.append(report.transfers.length
+          ? reportTable(['What', 'Quantity', 'Category', 'Why'], report.transfers.map((t) => [t.description,
+            `${formatQuantity(t.qty)} ${t.unit}`, CATEGORY_LABELS[t.category], REASON_LABELS[t.reason] || t.reason]), 9)
+          : node('p', 'im-empty', 'Nothing was moved out on this day.'));
+      } else {
+        app.querySelector('.im-report-kind').textContent = 'WEEKLY SUSTAINABILITY REPORT';
+        app.querySelector('.im-report-title').textContent = `${formatDate(report.from)} to ${formatDate(report.to)}`;
+        const stats = node('div', 'im-report-stats');
+        const total = report.entries.length;
+        stats.append(stat('entries moved to sustainability', total),
+          stat('went to charity', report.cleared.charity || 0), stat('became fertilizer', report.cleared.fertilizer || 0),
+          stat('recycled', report.cleared.recycling || 0));
+        body.append(stats);
+        body.append(node('h3', 'im-report-subtitle', 'By category'));
+        body.append(reportTable(['Category', 'Entries', 'Total'], Object.keys(CATEGORY_LABELS).map((c) => {
+          const row = report.byCategory.find((x) => x.category === c);
+          return [CATEGORY_LABELS[c], row ? row.entries : 0,
+            row ? Object.entries(row.quantities).map(([u, q]) => `${formatQuantity(q)} ${u}`).join(' + ') : '—'];
+        }), 1));
+        body.append(node('h3', 'im-report-subtitle', 'Why items were moved'));
+        body.append(reportTable(['Reason', 'Entries'], Object.keys(REASON_LABELS).map((r) => [REASON_LABELS[r], report.byReason[r] || 0]), 1));
+        body.append(node('h3', 'im-report-subtitle', 'All entries'));
+        body.append(total
+          ? reportTable(['Date', 'What', 'Quantity', 'Category', 'Why', 'Went to'], report.entries.map((e) => [
+            formatDateTime(e.movedAt), e.description, `${formatQuantity(e.qty)} ${e.unit}`, CATEGORY_LABELS[e.category],
+            REASON_LABELS[e.reason] || e.reason, e.usedFor ? USE_LABELS[e.usedFor].replace(/^./, (c) => c.toUpperCase()) : 'Still in the section']), 9)
+          : node('p', 'im-empty', 'Nothing was moved to the sustainability section this week.'));
+      }
+    } catch (error) {
+      showMessage(error.message || 'Could not load the report.', true);
+    }
   }
 
   function showMessage(message, isError) {
@@ -825,7 +946,7 @@
       const details = node('div');
       details.append(
         node('strong', '', entry.itemName),
-        node('span', 'im-muted', `${entry.reason.replaceAll('_', ' ')} · ${entry.staffName || 'Staff'}`)
+        node('span', 'im-muted', `${HISTORY_LABELS[entry.reason] || entry.reason.replaceAll('_', ' ')} · ${entry.staffName || 'Automatic'}`)
       );
       const difference = Number(entry.change);
       const change = node(

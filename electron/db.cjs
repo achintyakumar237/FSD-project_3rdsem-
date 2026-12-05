@@ -148,6 +148,8 @@ const MANAGER_REQUESTS = {
   setSustainabilityCategory: { fn: 'api_set_sustainability_category', args: ['id', 'category'], casts: { 1: '::int' } },
   clearSustainability: { fn: 'api_clear_sustainability', args: [] },
   closeDay: { fn: 'api_run_controller', args: ['closeDay'], casts: { 1: '::boolean' } },
+  dailyReport: { fn: 'api_daily_report', args: ['date'], casts: { 1: '::date' } },
+  weeklyReport: { fn: 'api_weekly_report', args: ['weekEnd'], casts: { 1: '::date' } },
 };
 
 // The automatic inventory controller (no staff member: moves only what the rules say must go)
