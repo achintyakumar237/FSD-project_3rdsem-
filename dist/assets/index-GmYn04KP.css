@@ -118,14 +118,8 @@ tbody tr:hover{background:var(--hover)}
 
 @media (max-width:860px){.shell{grid-template-columns:1fr;grid-template-rows:48px auto 1fr}.sidebar{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;border-right:0;border-bottom:1px solid var(--stroke-soft)}nav{display:flex;flex:1 1 100%;order:3;overflow-x:auto}.me{border:0;margin:0}.btn.ghost{width:auto;margin:0}.main{padding:16px}.two{grid-template-columns:1fr}.add{grid-template-columns:1fr}.login-card{padding:28px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-/* Order drafts */
-.draft-save{margin-top:8px}
-.drafts{margin-top:20px;padding-top:16px;border-top:1px solid var(--stroke-soft)}
-.drafts h3{font-size:14px;line-height:20px;font-weight:600;margin-bottom:4px}
-.drafts-list{margin:4px 0 0}
-.drafts-list li{gap:12px}
-.drafts-list li.is-current{background:var(--brand-tint);margin:0 -8px;padding:8px}
-.drafts-list .acts{flex:none;align-items:center}
+/* Order drafts (saved automatically) */
+.draft-note{display:block;margin-top:8px}
 .toolbar small{flex-basis:100%}
 /* Accessibility: visible focus on checkboxes; narrow windows (400% zoom) don't scroll sideways */
 input[type=checkbox]:focus-visible{outline:2px solid var(--fg);outline-offset:2px}

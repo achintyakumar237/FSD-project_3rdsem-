@@ -2550,7 +2550,7 @@ BEGIN
     UPDATE stock_batches SET supplier = 'Green Valley Farms'
     WHERE batch_id IN (SELECT min(batch_id) FROM stock_batches WHERE item_id IN ('C1', 'C2') GROUP BY item_id);
 
-    -- Two order drafts at the counter, waiting to be finished
+    -- Two unfinished orders, saved automatically: REC001 sees theirs restored on Take Order
     INSERT INTO order_drafts (customer, items, saved_by, created_at, updated_at) VALUES
         ('Table 4 - Sharma family',
          '[{"itemId":"I3","name":"Paneer","qty":2,"unit":"kg"},{"itemId":"C3","name":"Basmati Rice","qty":2,"unit":"kg"}]',
