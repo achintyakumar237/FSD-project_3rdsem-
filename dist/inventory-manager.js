@@ -32,6 +32,7 @@
         <a href="#" data-tab="items">Items &amp; restock</a>
         <a href="#" data-tab="batches">Batches <span class="im-nav-count is-warning" data-count="batches" hidden></span></a>
         <a href="#" data-tab="sustainability">Sustainability <span class="im-nav-count is-neutral" data-count="sustainability" hidden></span></a>
+        <a href="#" data-tab="orders">Orders</a>
         <a href="#" data-tab="reports">Reports</a>
         <a href="#" data-tab="usage">Usage history</a>
         <a href="#" data-tab="history">Adjustment history</a>
@@ -123,6 +124,26 @@
           <div class="im-sust-list"></div>
         </section>
         </div>
+        <div class="im-tab" data-tab="orders" hidden>
+        <section class="im-section" aria-labelledby="im-orders-title">
+          <div class="im-section-heading">
+            <div><h2 id="im-orders-title">All orders</h2></div>
+          </div>
+          <p class="im-usage-note">Receptionists and kitchen staff only see open orders and those completed in the last 2 hours. Every order is kept here.</p>
+          <form class="im-orders-filter" aria-label="Filter orders">
+            <label class="im-field"><span>From</span><input type="date" name="from" required></label>
+            <label class="im-field"><span>To</span><input type="date" name="to" required></label>
+            <label class="im-field"><span>Status</span><select name="status">
+              <option value="">Any status</option><option value="Pending">Pending</option>
+              <option value="Preparing">Preparing</option><option value="Completed">Completed</option>
+            </select></label>
+            <label class="im-field im-orders-search"><span>Search</span><input type="search" name="search" placeholder="Order ID or customer"></label>
+            <button class="im-save" type="submit">Show orders</button>
+          </form>
+          <p class="im-orders-summary" role="status"></p>
+          <div class="im-orders-list"></div>
+        </section>
+        </div>
         <div class="im-tab" data-tab="reports" hidden>
         <section class="im-section im-report-controls" aria-labelledby="im-reports-title">
           <div class="im-section-heading">
@@ -180,6 +201,11 @@
     app.querySelector('.im-add-item').addEventListener('click', () => openItemForm(null));
     app.querySelector('.im-soon-only').addEventListener('change', () => { if (lastDetail) renderBatches(lastDetail); });
     app.querySelector('.im-sust-add').addEventListener('click', openAddWasteForm);
+    const ordersForm = app.querySelector('.im-orders-filter');
+    ordersForm.elements.to.value = today();
+    ordersForm.elements.from.value = addDays(today(), -6);
+    ordersForm.elements.to.max = today();
+    ordersForm.addEventListener('submit', (event) => { event.preventDefault(); loadOrders(); });
     app.querySelectorAll('form[data-report]').forEach((form) => {
       form.elements.date.max = today();
       form.elements.date.value = today();
@@ -208,6 +234,7 @@
     history: ['Adjustment history', 'Every change to stock, newest first.'],
     items: ['Items and restocking', 'Add new items, change their settings, and record deliveries.'],
     batches: ['Batches', 'Each delivery is a batch with its own expiry date.'],
+    orders: ['Orders', 'Every order, including those older than 2 hours.'],
     reports: ['Reports', 'End-of-day stock movements and the weekly sustainability summary.'],
     sustainability: ['Sustainability', 'Waste and surplus, ready for charity, fertilizer or recycling.'],
     staff: ['Staff accounts', 'Every account, when it last signed in, password resets, and disabling accounts.'],
@@ -215,6 +242,9 @@
 
   function showTab(name) {
     if (!app) return;
+    const message = app.querySelector('.im-message');
+    if (message) { message.hidden = true; message.textContent = ''; }   // a message belongs to the tab it came from
+    if (name === 'orders') loadOrders();
     app.querySelectorAll('.im-tab').forEach((tab) => { tab.hidden = tab.dataset.tab !== name; });
     app.querySelectorAll('.im-nav a[data-tab]').forEach((link) => {
       if (link.dataset.tab === name) link.setAttribute('aria-current', 'page');
@@ -340,7 +370,20 @@
       else if (field.value !== undefined && field.value !== null) input.value = String(field.value);
       if (field.type === 'checkbox') label.append(input, ` ${field.label}`);
       else label.append(node('span', '', field.label), input);
-      if (field.hint) label.append(node('small', 'im-muted', field.hint));
+      if (field.suggestions && field.suggestions.length) {
+        const list = document.createElement('datalist');
+        list.id = `im-list-${field.name}`;
+        field.suggestions.forEach((value) => { const option = document.createElement('option'); option.value = value; list.append(option); });
+        input.setAttribute('list', list.id);
+        input.autocomplete = 'off';
+        label.append(list);
+      }
+      if (field.hint) {
+        const hint = node('small', 'im-muted', field.hint);
+        hint.id = `im-hint-${field.name}`;
+        input.setAttribute('aria-describedby', hint.id);
+        label.append(hint);
+      }
       holder.append(label);
     });
     form.onsubmit = async (event) => {
@@ -422,10 +465,12 @@
         { name: 'expiresOn', label: 'Expires on', type: 'date',
           value: item.shelfLifeDays ? addDays(received, item.shelfLifeDays) : '',
           hint: item.shelfLifeDays ? `Filled in from the ${item.shelfLifeDays}-day shelf life. Change it to match the label.` : 'Leave empty if it does not expire.' },
+        { name: 'supplier', label: 'Supplier (optional)', value: item.lastSupplier || '', suggestions: lastDetail?.suppliers || [],
+          hint: item.lastSupplier ? `Filled in from the last delivery of ${item.name}. Change or clear it.` : 'Who delivered it. Leave empty if you don\'t track suppliers.' },
       ],
       onSubmit: async (v) => {
         await window.rims.manager('restock', { itemId: item.id, ...v });
-        return `Added ${v.quantity} ${item.unit} of ${item.name}.`;
+        return `Added ${v.quantity} ${item.unit} of ${item.name}${v.supplier ? ` from ${v.supplier}` : ''}.`;
       },
     });
   }
@@ -485,7 +530,7 @@
     }
     const table = document.createElement('table');
     table.className = 'im-usage-table im-batches-table';
-    table.innerHTML = '<thead><tr><th scope="col">Item</th><th scope="col">Quantity</th><th scope="col">Received</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col"><span class="im-visually-hidden">Actions</span></th></tr></thead>';
+    table.innerHTML = '<thead><tr><th scope="col">Item</th><th scope="col">Quantity</th><th scope="col">Received</th><th scope="col">Supplier</th><th scope="col">Expires</th><th scope="col">Status</th><th scope="col"><span class="im-visually-hidden">Actions</span></th></tr></thead>';
     const body = document.createElement('tbody');
     batches.forEach((batch) => {
       const row = document.createElement('tr');
@@ -502,6 +547,7 @@
           { name: 'quantity', label: `Quantity (${batch.unit})`, type: 'number', min: 0, value: batch.qty, required: true,
             hint: 'Set to 0 if this batch has been used up or thrown away.' },
           { name: 'expiresOn', label: 'Expires on', type: 'date', value: batch.expiresOn || '', min: batch.receivedOn },
+          { name: 'supplier', label: 'Supplier (optional)', value: batch.supplier || '', suggestions: lastDetail?.suppliers || [] },
         ],
         onSubmit: async (v) => {
           await window.rims.manager('updateBatch', { batchId: batch.id, ...v });
@@ -525,7 +571,8 @@
       }));
       actions.append(edit, move);
       row.append(node('td', 'im-strong', batch.itemName), node('td', '', `${formatQuantity(batch.qty)} ${batch.unit}`),
-        node('td', '', formatDate(batch.receivedOn)), node('td', '', formatDate(batch.expiresOn)), status, actions);
+        node('td', '', formatDate(batch.receivedOn)), node('td', batch.supplier ? '' : 'im-muted', batch.supplier || '—'),
+        node('td', '', formatDate(batch.expiresOn)), status, actions);
       body.append(row);
     });
     table.append(body);
@@ -643,6 +690,45 @@
     });
     table.append(body);
     container.append(table);
+  }
+
+  // ---- Orders (manager only: the database sends other roles only recent orders)
+  async function loadOrders() {
+    const form = app.querySelector('.im-orders-filter');
+    const container = app.querySelector('.im-orders-list');
+    const summary = app.querySelector('.im-orders-summary');
+    try {
+      const result = await window.rims.manager('orderHistory', {
+        from: form.elements.from.value || null, to: form.elements.to.value || null,
+        status: form.elements.status.value || null, search: form.elements.search.value.trim() || null,
+      });
+      container.replaceChildren();
+      const c = result.counts || {};
+      summary.textContent = `${formatDate(result.from)} to ${formatDate(result.to)}: ${c.total || 0} orders (${c.completed || 0} completed, ${c.open || 0} open).`
+        + (result.orders.length < (c.total || 0) ? ` Showing ${result.orders.length} that match the filters.` : '');
+      if (!result.orders.length) {
+        container.append(node('p', 'im-empty', 'No orders match these filters.'));
+        return;
+      }
+      const table = document.createElement('table');
+      table.className = 'im-usage-table im-orders-table';
+      table.innerHTML = '<caption class="im-visually-hidden">Orders</caption><thead><tr><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">Items</th><th scope="col">Placed</th><th scope="col">Completed</th><th scope="col">Taken by</th><th scope="col">Cooked by</th><th scope="col">Status</th></tr></thead>';
+      const body = document.createElement('tbody');
+      const STATUS_CLASS = { Pending: 'is-pending', Preparing: 'is-info', Completed: 'is-active' };
+      result.orders.forEach((order) => {
+        const row = document.createElement('tr');
+        const status = node('td');
+        status.append(node('span', `im-status ${STATUS_CLASS[order.status] || ''}`, order.status));
+        row.append(node('td', 'im-strong', order.id), node('td', '', order.customer), node('td', '', order.items || ''),
+          node('td', '', formatDateTime(order.createdAt)), node('td', '', order.completedAt ? formatDateTime(order.completedAt) : '—'),
+          node('td', '', order.takenBy || '—'), node('td', '', order.cookedBy || '—'), status);
+        body.append(row);
+      });
+      table.append(body);
+      container.append(table);
+    } catch (error) {
+      showMessage(error.message || 'Could not load orders.', true);
+    }
   }
 
   // ---- Reports

@@ -111,7 +111,13 @@ const api = {
     one('SELECT rims.api_inventory_manager_snapshot($1) AS r', [staffId]),
   updateInventory: (staffId, itemId, quantity) =>
     one('SELECT rims.api_update_inventory($1, $2, $3) AS r', [staffId, itemId, quantity]),
-  snapshot: () => one('SELECT rims.api_snapshot() AS r'),
+  // Orders are filtered by role in the database: receptionists and kitchen staff get open
+  // orders and those completed in the last 2 hours; nobody signed in gets no orders.
+  snapshot: (staffId) => one('SELECT rims.api_snapshot($1) AS r', [staffId || null]),
+  listDrafts: (staffId) => one('SELECT rims.api_list_drafts($1) AS r', [staffId]),
+  saveDraft: (staffId, id, customer, items) =>
+    one('SELECT rims.api_save_draft($1, $2::int, $3, $4::jsonb) AS r', [staffId, id || null, customer || '', JSON.stringify(items || [])]),
+  deleteDraft: (staffId, id) => one('SELECT rims.api_delete_draft($1, $2::int) AS r', [staffId, id]),
   placeOrder: (staffId, customer, items) =>
     one('SELECT rims.api_place_order($1, $2, $3::jsonb) AS r', [staffId, customer, JSON.stringify(items)]),
   updateOrderStatus: (staffId, orderId, status) =>
@@ -125,10 +131,11 @@ const MANAGER_REQUESTS = {
   staffList: { fn: 'api_staff_list', args: [] },
   setStaffStatus: { fn: 'api_set_staff_status', args: ['staffId', 'status'] },
   resetStaffPassword: { fn: 'api_reset_staff_password', args: ['staffId', 'password'] },
+  orderHistory: { fn: 'api_order_history', args: ['from', 'to', 'status', 'search'], casts: { 1: '::date', 2: '::date' } },
   stockDetail: { fn: 'api_stock_detail', args: [] },
-  restock: { fn: 'api_restock', args: ['itemId', 'quantity', 'receivedOn', 'expiresOn'],
+  restock: { fn: 'api_restock', args: ['itemId', 'quantity', 'receivedOn', 'expiresOn', 'supplier'],
     casts: { 2: '::int', 3: '::date', 4: '::date' } },
-  updateBatch: { fn: 'api_update_batch', args: ['batchId', 'quantity', 'expiresOn'],
+  updateBatch: { fn: 'api_update_batch', args: ['batchId', 'quantity', 'expiresOn', 'supplier'],
     casts: { 1: '::bigint', 2: '::int', 3: '::date' } },
   saveItem: { fn: 'api_save_item', args: ['itemId', 'name', 'storage', 'unit', 'low', 'shelfLifeDays', 'edible'],
     casts: { 5: '::int', 6: '::int', 7: '::boolean' } },

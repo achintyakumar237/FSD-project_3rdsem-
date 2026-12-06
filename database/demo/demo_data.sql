@@ -68,6 +68,7 @@ DECLARE
     j          INTEGER;
 BEGIN
     TRUNCATE inventory_log, sustainability_items, order_items, orders, stock_batches, inventory_items RESTART IDENTITY CASCADE;
+    TRUNCATE order_drafts RESTART IDENTITY;
     PERFORM setval('order_number_seq', 1001, false);
     PERFORM setseed(0.42);   -- same "random" data every time
 
@@ -282,6 +283,27 @@ BEGIN
                     CASE WHEN v_item.shelf IS NOT NULL THEN v_newer + v_item.shelf END, v_mgrs[1]);
         END IF;
     END LOOP;
+
+    -- Suppliers (optional): most deliveries name one; paper napkins don't, to show it can be left empty
+    UPDATE stock_batches SET supplier = CASE
+        WHEN item_id IN ('I2', 'I4', 'I6', 'I11') THEN 'Coastal Fresh Meats & Seafood'
+        WHEN item_id IN ('I3', 'I8', 'I9') THEN 'Sunrise Dairy Co-op'
+        WHEN item_id IN ('I1', 'I5', 'I7', 'I10', 'I12', 'C13', 'C14') THEN 'Green Valley Farms'
+        WHEN item_id IN ('C8', 'C15') THEN 'Spice Route Traders'
+        WHEN item_id = 'C16' THEN NULL
+        ELSE 'Metro Wholesale Traders' END;
+    -- the older potato and onion deliveries came from the farm instead of the wholesaler
+    UPDATE stock_batches SET supplier = 'Green Valley Farms'
+    WHERE batch_id IN (SELECT min(batch_id) FROM stock_batches WHERE item_id IN ('C1', 'C2') GROUP BY item_id);
+
+    -- Two order drafts at the counter, waiting to be finished
+    INSERT INTO order_drafts (customer, items, saved_by, created_at, updated_at) VALUES
+        ('Table 4 - Sharma family',
+         '[{"itemId":"I3","name":"Paneer","qty":2,"unit":"kg"},{"itemId":"C3","name":"Basmati Rice","qty":2,"unit":"kg"}]',
+         v_recs[1], now() - interval '25 minutes', now() - interval '25 minutes'),
+        ('Phone order - Ravi',
+         '[{"itemId":"I2","name":"Chicken Breast","qty":1,"unit":"kg"}]',
+         v_recs[array_length(v_recs, 1)], now() - interval '8 minutes', now() - interval '8 minutes');
 END $$;
 
 SELECT rims.seed_demo_data();
@@ -301,7 +323,8 @@ ORDER BY i.storage, i.name;
 
 CREATE OR REPLACE VIEW rims.demo_batches AS
 SELECT b.batch_id AS "Batch", i.name AS "Item", i.storage AS "Storage", b.quantity AS "Quantity", i.unit AS "Unit",
-       b.received_on AS "Received", b.expires_on AS "Expires", b.expires_on - current_date AS "Days left",
+       b.received_on AS "Received", coalesce(b.supplier, '-') AS "Supplier",
+       b.expires_on AS "Expires", b.expires_on - current_date AS "Days left",
        s.full_name AS "Received by"
 FROM rims.stock_batches b JOIN rims.inventory_items i USING (item_id) LEFT JOIN rims.staff s ON s.staff_id = b.created_by
 WHERE b.is_active

@@ -86,30 +86,37 @@ ipcMain.on('rims:session:reset', (event) => {
 
 // ---- requests from the screens -------------------------------------------
 const handlers = {
-  snapshot: () => db.api.snapshot(),
+  snapshot: ({ staffId }) => db.api.snapshot(staffId),
 
   placeOrder: async ({ staffId, customer, items }) => {
     const orderId = await db.api.placeOrder(staffId, customer, items);
-    const snapshot = await db.api.snapshot();
+    const snapshot = await db.api.snapshot(staffId);
     return { order: snapshot.orders.find((o) => o.id === orderId), db: snapshot };
   },
 
   updateOrderStatus: async ({ staffId, orderId, status }) => {
     await db.api.updateOrderStatus(staffId, orderId, status);
-    return db.api.snapshot();
+    return db.api.snapshot(staffId);
   },
 
   resetDemo: async ({ staffId }) => {
     await db.api.resetDemo(staffId);
-    return db.api.snapshot();
+    return db.api.snapshot(staffId);
   },
+
+  // Order drafts (receptionists): shared, so a draft can be finished by anyone at the counter
+  listDrafts: ({ staffId }) => db.api.listDrafts(staffId),
+  saveDraft: ({ staffId, id, customer, items }) => db.api.saveDraft(staffId, id, customer, items),
+  deleteDraft: ({ staffId, id }) => db.api.deleteDraft(staffId, id),
 };
 
 ipcMain.on('rims:call', async (event, name, args) => {
   try {
     if (!handlers[name]) throw new Error(`Unknown request ${name}`);
     const request = { ...(args || {}) };
-    if (name !== 'snapshot') request.staffId = loggedInStaffId(event);
+    // The staff ID always comes from this window's sign-in, never from the page.
+    // A snapshot before sign-in is allowed but contains no orders.
+    request.staffId = name === 'snapshot' ? sessions.get(event.sender.id)?.id : loggedInStaffId(event);
     event.returnValue = { ok: true, data: await handlers[name](request) };
   } catch (err) {
     event.returnValue = { ok: false, error: friendlyError(err) };

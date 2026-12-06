@@ -483,3 +483,16 @@
 /* The base stylesheet spaces labels for the sign-in form; not wanted here */
 .im-app label,
 .im-dialog label { margin-bottom: 0; }
+
+/* Orders tab */
+.im-orders-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
+.im-orders-filter .im-field { min-width: 150px; }
+.im-orders-filter .im-orders-search { flex: 1; min-width: 200px; }
+.im-orders-filter input, .im-orders-filter select {
+  height: 32px; padding: 0 10px; border: 1px solid var(--stroke); border-bottom-color: var(--stroke-strong);
+  border-radius: var(--radius); background: var(--surface); color: var(--fg); font: inherit;
+}
+.im-orders-filter input:focus, .im-orders-filter select:focus { outline: 0; border-bottom: 2px solid var(--brand-fg); }
+.im-orders-summary { margin: 0 0 12px; color: var(--fg-3); }
+.im-orders-list { max-height: 560px; overflow: auto; border: 1px solid var(--stroke-soft); border-radius: var(--radius); }
+.im-status.is-info { background: var(--info-bg); color: var(--info-fg); }
