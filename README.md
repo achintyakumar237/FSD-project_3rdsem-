@@ -1,4 +1,4 @@
-# Restaurant IMS 1.8.1
+# Restaurant IMS 1.9.0
 
 Desktop app for a restaurant's inventory and orders, backed by a shared PostgreSQL database.
 
@@ -12,7 +12,7 @@ Version 1.3 keeps the screens of version 1.2 and adds the features from version 
 - **Sustainability section** and an **automatic inventory controller** (see below), plus **Close the day**.
 - **Reports:** an end-of-day inventory report and a weekly sustainability report, both printable.
 - **Order lists (1.8.0):** receptionists and kitchen staff see open orders under **All open**, and orders completed in the **last 2 hours** under Completed. Older orders are kept, and only the inventory manager sees them, on the **Orders** tab.
-- **Order drafts (1.8.1):** the order a receptionist is taking is saved as a draft automatically, a moment after each change and whenever they leave the Take Order page. It comes back when they return, even after signing out or restarting the app (each receptionist has their own). Confirming the order, or emptying it, removes the draft. The quantity label shows the item's unit, e.g. "Quantity (in kg)".
+- **Order drafts (1.9.0):** the order a receptionist is taking is saved automatically, a moment after each change and whenever they leave Take Order. Every saved order appears on the **Drafts** page in the sidebar, with the customer, items, who saved it and when. From there a receptionist can **Continue** a draft (it opens in Take Order) or **Delete** it, search by customer or item, and tick **Only my drafts**. **Start a new order** on Take Order keeps the current one in Drafts. Confirming an order, or emptying it, removes its draft. The quantity label shows the item's unit, e.g. "Quantity (in kg)".
 - **Suppliers (1.8.0):** an optional **Supplier** when restocking, suggested from earlier deliveries and shown on **Batches**.
 - **Accessibility (1.8.0):** checked against WCAG 2.2 AA in light and dark mode. See [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
@@ -75,7 +75,7 @@ The app checks stock when it starts and every 5 minutes. It moves to the sustain
 ### Option A: the ready-made exe (no Node.js needed)
 
 1. Set up or upgrade the database (below).
-2. Double-click **Restaurant IMS 1.8.1 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
+2. Double-click **Restaurant IMS 1.9.0 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
 3. Click **Sign Up** and create the inventory manager account (staff ID, name, role, password).
 
 ### Option B: from source
