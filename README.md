@@ -1,4 +1,4 @@
-# Restaurant IMS 1.6.0
+# Restaurant IMS 1.7.0
 
 Desktop app for a restaurant's inventory and orders, backed by a shared PostgreSQL database.
 
@@ -13,6 +13,8 @@ Version 1.3 keeps the screens of version 1.2 and adds the features from version 
 - **Reports:** an end-of-day inventory report and a weekly sustainability report, both printable.
 
 Email (password reset codes and manager sign-in codes) was tried in 1.3–1.4 and **removed in 1.5.0**: sending email reliably needs a paid domain and mail server or an outside email service. Accounts are a staff ID and a password.
+
+**Look and feel (1.7.0):** styled after Microsoft's Fluent design (Segoe UI, Microsoft blue, a title bar and a navigation pane like Outlook and Teams). **Light and dark mode:** the moon/sun button at the top right switches it. The app follows Windows' own setting until you choose, and remembers the choice on that computer.
 
 ## Roles
 
@@ -37,12 +39,39 @@ The app checks stock when it starts and every 5 minutes. It moves to the sustain
 
 **Close the day** on the Sustainability tab also moves today's hot-storage stock. **Clear section** empties it at the end of the week: edible entries go to charity, biodegradable entries become fertilizer, and the rest is recycled.
 
+## Demo database for presentations
+
+`database/demo/restaurant_ims_demo.sql` builds a **separate** database, `restaurant_ims_demo`, full of realistic data, so your real database stays untouched.
+
+1. In pgAdmin, right-click **Databases → Create → Database…**, name it `restaurant_ims_demo`, and save.
+2. Select it, open **Tools → Query Tool**, open `restaurant_ims_demo.sql` and press **F5** (about a second).
+3. In the settings file (`db-config.json`), set `"database": "restaurant_ims_demo"` and restart the app. Change it back to `"restaurant_ims"` for your own data.
+
+**Users in the demo**
+
+| Staff ID | Name | Role | Password |
+|---|---|---|---|
+| INV001 | Kavya Menon | Inventory manager | manager123 |
+| INV002 | Rahul Verma | Inventory manager | manager456 |
+| REC001 | Priya Nair | Receptionist | rec123 |
+| REC002 | Ananya Rao | Receptionist | reception1 |
+| REC003 | Vikram Shetty | Receptionist | reception2 |
+| KIT001 | Chef Arjun Rao | Kitchen staff | kit123 |
+| KIT002 | Meena Pillai | Kitchen staff | kitchen01 |
+| KIT003 | Rohan Das | Kitchen staff | kitchen02 |
+| KIT004 | Farah Khan | Kitchen staff (disabled) | kitchen03 |
+
+**Food storage in the demo:** 28 items: 12 fresh hot-storage items (chicken, paneer, mutton, fish, prawns, spinach, tomatoes, herbs, curd, cream) delivered every morning, and 16 cold-storage items (rice, atta, dal, oil, ghee, spices, potatoes, onions, carrots, apples, canned and packaged goods, napkins). Each has a shelf life, batches with received and expiry dates, and four weeks of history: about 600 orders, every delivery, end-of-day moves to sustainability and weekly clearances. Three items are low on stock, and two old cold batches are moved by the automatic controller when the app starts. Dates are relative to today, so it always looks current, and **Reset demo data** rebuilds it.
+
+**Showing the data in pgAdmin:** under `restaurant_ims_demo → Schemas → rims → Views`, right-click a view → **View/Edit Data → All Rows**:
+`demo_food_storage` (every item and its stock), `demo_batches` (every batch with expiry), `demo_users` (every user with their orders and deliveries), `demo_orders`, `demo_sustainability`.
+
 ## Running the app
 
 ### Option A: the ready-made exe (no Node.js needed)
 
 1. Set up or upgrade the database (below).
-2. Double-click **Restaurant IMS 1.6.0 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
+2. Double-click **Restaurant IMS 1.7.0 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
 3. Click **Sign Up** and create the inventory manager account (staff ID, name, role, password).
 
 ### Option B: from source
@@ -104,9 +133,9 @@ UPDATE rims.staff SET password_hash = crypt('new-password-here', gen_salt('bf'))
 
 | Folder | What's in it |
 |---|---|
-| `database/` | PostgreSQL: tables, rules and every operation as `api_` functions (the backend's logic). `migrations/` upgrades an existing database. |
+| `database/` | PostgreSQL: tables, rules and every operation as `api_` functions (the backend's logic). `migrations/` upgrades an existing database; `demo/` holds the presentation demo database (`node database/demo/build-demo.cjs` rebuilds it after schema changes). |
 | `electron/` | The desktop app's backend: `main.cjs` (windows, sessions, the controller timer), `db.cjs` (database connection and the list of allowed requests), `preload.cjs` (the bridge the screens use), and the remembered-login storage. |
-| `dist/` | The frontend: the receptionist and kitchen screens (`assets/`), and the added screens: `signup.js` (Sign Up) and `inventory-manager.js` (the manager dashboard). |
+| `dist/` | The frontend: the receptionist and kitchen screens (`assets/`), the added screens: `signup.js` (Sign Up) and `inventory-manager.js` (the manager dashboard), and `theme.css` + `theme.js` (Fluent colours, light/dark mode). |
 
 ## Fixing accounts by hand (pgAdmin)
 
