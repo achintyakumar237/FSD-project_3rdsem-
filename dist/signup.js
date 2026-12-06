@@ -7,7 +7,7 @@
       <div>
         <p class="signup-eyebrow">STAFF ACCESS</p>
         <h2 id="signup-title">Create your account</h2>
-        <p class="signup-description">Register as a receptionist, kitchen staff member, or initial inventory manager.</p>
+        <p class="signup-description">Register as a receptionist, kitchen staff member or inventory manager.</p>
       </div>
       <button class="signup-close" type="button" aria-label="Close sign up">&times;</button>
     </div>

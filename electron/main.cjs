@@ -1,5 +1,5 @@
 // Desktop wrapper: opens the built web page (dist/index.html) and connects it to PostgreSQL.
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, safeStorage, nativeTheme } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const db = require('./db.cjs');
@@ -54,9 +54,13 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
     height: 820,
-    title: 'Restaurant IMS',
+    title: `Restaurant IMS ${app.getVersion()}`,
+    // Matches the app's light/dark background so the window doesn't flash white in dark mode
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1f1f1f' : '#fafafa',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
   });
+  // Keep the version in the title bar (the page's own <title> would replace it)
+  win.on('page-title-updated', (event) => event.preventDefault());
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 }
 

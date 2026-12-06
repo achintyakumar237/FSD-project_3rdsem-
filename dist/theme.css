@@ -1,0 +1,123 @@
+/* Restaurant IMS theme: colours, type and shapes based on Microsoft's Fluent 2 design system.
+   Every other stylesheet uses these variables, so light and dark mode switch everything at once.
+   The theme is set on <html data-theme="light|dark"> by theme.js. */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --font: "Segoe UI Variable Text", "Segoe UI", "Segoe UI Web (West European)", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
+
+  /* Neutrals */
+  --canvas: #fafafa;          /* page background */
+  --surface: #ffffff;         /* cards, dialogs, inputs */
+  --surface-alt: #f5f5f5;     /* table headers, quiet areas */
+  --pane: #f0f0f0;            /* navigation pane */
+  --hover: #f5f5f5;
+  --hover-strong: #e6e6e6;
+  --pressed: #e0e0e0;
+  --selected: #ebebeb;
+  --stroke: #d1d1d1;          /* control borders */
+  --stroke-soft: #e0e0e0;     /* dividers, card borders */
+  --stroke-strong: #616161;   /* input underline */
+  --fg: #242424;
+  --fg-2: #424242;
+  --fg-3: #616161;
+  --fg-disabled: #bdbdbd;
+
+  /* Brand (Microsoft blue) */
+  --brand: #0f6cbd;
+  --brand-hover: #115ea3;
+  --brand-pressed: #0f548c;
+  --brand-fg: #0f6cbd;        /* links, selected text */
+  --brand-tint: #ebf3fc;
+  --on-brand: #ffffff;
+  --header: #0f6cbd;
+  --header-fg: #ffffff;
+  --header-hover: #115ea3;
+
+  /* Status */
+  --success-bg: #f1faf1; --success-fg: #0e700e; --success-stroke: #9fd89f;
+  --warning-bg: #fff9f5; --warning-fg: #bc4b09; --warning-stroke: #fdcfb4;
+  --danger-bg: #fdf3f4;  --danger-fg: #b10e1c;  --danger-stroke: #eeacb2; --danger: #c50f1f;
+  --info-bg: #ebf3fc;    --info-fg: #0f6cbd;
+  --neutral-badge-bg: #f0f0f0; --neutral-badge-fg: #424242;
+
+  /* Shapes */
+  --radius-s: 2px;
+  --radius: 4px;
+  --radius-l: 8px;
+  --shadow-2: 0 0 2px rgba(0, 0, 0, .12), 0 1px 2px rgba(0, 0, 0, .14);
+  --shadow-4: 0 0 2px rgba(0, 0, 0, .12), 0 2px 4px rgba(0, 0, 0, .14);
+  --shadow-16: 0 0 2px rgba(0, 0, 0, .12), 0 8px 16px rgba(0, 0, 0, .14);
+  --shadow-64: 0 0 8px rgba(0, 0, 0, .12), 0 32px 64px rgba(0, 0, 0, .14);
+  --backdrop: rgba(0, 0, 0, .4);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #1f1f1f;
+  --surface: #292929;
+  --surface-alt: #242424;
+  --pane: #141414;
+  --hover: #333333;
+  --hover-strong: #3d3d3d;
+  --pressed: #1f1f1f;
+  --selected: #383838;
+  --stroke: #666666;
+  --stroke-soft: #3d3d3d;
+  --stroke-strong: #adadad;
+  --fg: #ffffff;
+  --fg-2: #d6d6d6;
+  --fg-3: #adadad;
+  --fg-disabled: #5c5c5c;
+
+  --brand: #115ea3;
+  --brand-hover: #0f6cbd;
+  --brand-pressed: #0c3b5e;
+  --brand-fg: #479ef5;
+  --brand-tint: #082338;
+  --on-brand: #ffffff;
+  --header: #0a2e4a;
+  --header-fg: #ffffff;
+  --header-hover: #0e4775;
+
+  --success-bg: #052505; --success-fg: #54b054; --success-stroke: #107c10;
+  --warning-bg: #4a1e04; --warning-fg: #faa06b; --warning-stroke: #da3b01;
+  --danger-bg: #3b0509;  --danger-fg: #dc626d;  --danger-stroke: #b10e1c; --danger: #d13438;
+  --info-bg: #082338;    --info-fg: #479ef5;
+  --neutral-badge-bg: #383838; --neutral-badge-fg: #d6d6d6;
+
+  --shadow-2: 0 0 2px rgba(0, 0, 0, .24), 0 1px 2px rgba(0, 0, 0, .28);
+  --shadow-4: 0 0 2px rgba(0, 0, 0, .24), 0 2px 4px rgba(0, 0, 0, .28);
+  --shadow-16: 0 0 2px rgba(0, 0, 0, .24), 0 8px 16px rgba(0, 0, 0, .28);
+  --shadow-64: 0 0 8px rgba(0, 0, 0, .24), 0 32px 64px rgba(0, 0, 0, .28);
+  --backdrop: rgba(0, 0, 0, .6);
+}
+
+/* Light/dark switch (placed by theme.js) */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.theme-toggle svg { width: 20px; height: 20px; fill: currentColor; }
+.theme-toggle:hover { background: var(--hover); }
+.theme-toggle.is-floating {
+  position: fixed;
+  top: 8px;
+  right: 12px;
+  z-index: 20;
+  color: var(--fg-2);
+}
+.theme-toggle.in-header:hover { background: var(--header-hover); }
+.theme-toggle:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
