@@ -12,6 +12,14 @@ const DEFAULTS = {
   user: 'rims_app',
   password: 'change_me_rims',
 };
+// A build made for the team's shared online database carries its settings in team-db.json
+// (created by database/cloud/make-shared-setup.cjs, never committed). Without it the app
+// uses PostgreSQL on this PC, as before.
+let TEAM = null;
+try {
+  TEAM = JSON.parse(fs.readFileSync(path.join(__dirname, 'team-db.json'), 'utf8'));
+} catch { /* not a team build */ }
+const NOTE = 'Empty = use the database built into this copy of the app. To use your own, add host, port, database, user and password (and "ssl": true for an online database).';
 // Email settings from versions 1.3-1.4. Email was removed in 1.5, so they are cleared from the file.
 const OLD_EMAIL_SETTINGS = ['smtp', 'showCodesWithoutEmail', 'gmail', 'google'];
 
@@ -20,6 +28,7 @@ let listener = null;
 let config = null;
 let configPath = null;
 let onChange = () => {};
+let paused = false;
 
 // Settings live in db-config.json in the app's data folder, e.g.
 // C:\Users\<you>\AppData\Roaming\Restaurant IMS\db-config.json
@@ -27,7 +36,7 @@ function loadConfig(dir) {
   configPath = path.join(dir, 'db-config.json');
   if (!fs.existsSync(configPath)) {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(configPath, JSON.stringify(DEFAULTS, null, 2));
+    fs.writeFileSync(configPath, JSON.stringify(TEAM ? { _note: NOTE } : DEFAULTS, null, 2));
   }
   let savedConfig = {};
   try {
@@ -35,14 +44,19 @@ function loadConfig(dir) {
   } catch (err) {
     throw new Error(`Invalid JSON in database settings file: ${configPath}`);
   }
+  // Settings in the file win; a team build falls back to the shared database
+  const own = Boolean(savedConfig.host);
+  const base = TEAM && !own ? { ...DEFAULTS, ...TEAM } : DEFAULTS;
   config = {
-    ...DEFAULTS,
-    ...savedConfig,
-    host: process.env.RIMS_DB_HOST || savedConfig.host || DEFAULTS.host,
-    port: Number(process.env.RIMS_DB_PORT || savedConfig.port || DEFAULTS.port),
-    database: process.env.RIMS_DB_NAME || savedConfig.database || DEFAULTS.database,
-    user: process.env.RIMS_DB_USER || savedConfig.user || DEFAULTS.user,
-    password: process.env.RIMS_DB_PASSWORD || savedConfig.password || DEFAULTS.password,
+    ...base,
+    ...(own ? savedConfig : {}),
+    host: process.env.RIMS_DB_HOST || (own && savedConfig.host) || base.host,
+    port: Number(process.env.RIMS_DB_PORT || (own && savedConfig.port) || base.port),
+    database: process.env.RIMS_DB_NAME || (own && savedConfig.database) || base.database,
+    user: process.env.RIMS_DB_USER || (own && savedConfig.user) || base.user,
+    password: process.env.RIMS_DB_PASSWORD || (own && savedConfig.password) || base.password,
+    ssl: process.env.RIMS_DB_SSL || (own ? savedConfig.ssl : base.ssl) || false,
+    shared: Boolean(TEAM && !own),
   };
   OLD_EMAIL_SETTINGS.forEach((key) => { delete config[key]; });
   if (OLD_EMAIL_SETTINGS.some((key) => key in savedConfig)) {
@@ -55,20 +69,39 @@ function loadConfig(dir) {
   return config;
 }
 
-function connectionSettings() {
-  const { host, port, database, user, password } = config;
-  // Use this computer's time zone, so "today" and expiry dates match the restaurant's calendar
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  return { host, port, database, user, password, options: `-c TimeZone=${timeZone}` };
+// true/"require": encrypted and the server's certificate is checked (online databases such as Neon).
+// "no-verify": encrypted without the check. false: not encrypted (PostgreSQL on this PC or network).
+function sslSettings(ssl) {
+  if (!ssl || ssl === 'false' || ssl === 'disable') return false;
+  return { rejectUnauthorized: ssl !== 'no-verify' };
 }
+
+// Is the database on another network (so a slow first connection is normal)?
+const isOnline = () => Boolean(config && sslSettings(config.ssl));
+
+function connectionSettings() {
+  const { host, port, database, user, password, ssl } = config;
+  return {
+    host, port, database, user, password,
+    ssl: sslSettings(ssl),
+    // an online database that was asleep can take a few seconds to wake up
+    connectionTimeoutMillis: isOnline() ? 20000 : 5000,
+    keepAlive: true,
+  };
+}
+
+// Use this computer's time zone, so "today" and expiry dates match the restaurant's calendar.
+// Set after connecting (not as a start-up option) so it also works with hosted databases.
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const setTimeZone = (client) => client.query("SELECT set_config('TimeZone', $1, false)", [timeZone]);
 
 async function connect(configDir, changeCallback) {
   loadConfig(configDir);
   onChange = changeCallback || onChange;
   if (pool) await pool.end().catch(() => {});
-  pool = new Pool({ ...connectionSettings(), max: 5, connectionTimeoutMillis: 5000 });
+  pool = new Pool({ ...connectionSettings(), max: 5 });
   pool.on('error', () => {}); // idle-client errors; the next query reconnects
-  await pool.query('SELECT rims.api_snapshot()'); // proves login, schema and permissions
+  await query('SELECT rims.api_snapshot()'); // proves login, schema and permissions
   startListener();
 }
 
@@ -76,7 +109,8 @@ async function connect(configDir, changeCallback) {
 // or any other PC using the same database - refreshes when data changes.
 function startListener() {
   if (listener) listener.end().catch(() => {});
-  const client = new Client({ ...connectionSettings(), connectionTimeoutMillis: 5000 });
+  if (paused) { listener = null; return; }
+  const client = new Client(connectionSettings());
   listener = client;
   let timer = null;
   let restarted = false;
@@ -97,8 +131,41 @@ function startListener() {
     .catch(restart);
 }
 
+// While nobody is using this PC, stop listening for changes so an online database can
+// go to sleep (Neon's free plan counts the hours it is awake). resume() catches up.
+function pause() {
+  if (paused) return;
+  paused = true;
+  const client = listener;
+  listener = null;
+  if (client) client.end().catch(() => {});
+}
+function resume() {
+  if (!paused) return;
+  paused = false;
+  if (pool) startListener();
+}
+
+// Every query goes through here: a new connection gets this PC's time zone first.
+async function query(sql, params) {
+  const client = await pool.connect();
+  let broken = null;
+  try {
+    if (!client.rimsTimeZoneSet) {
+      await setTimeZone(client);
+      client.rimsTimeZoneSet = true;
+    }
+    return await client.query(sql, params);
+  } catch (err) {
+    if (!err.severity) broken = err; // a network problem, not a database message: drop this connection
+    throw err;
+  } finally {
+    client.release(broken || undefined);
+  }
+}
+
 async function one(sql, params) {
-  const { rows } = await pool.query(sql, params);
+  const { rows } = await query(sql, params);
   const result = rows[0].r;
   return result === '' ? null : result; // functions that return nothing (VOID) come back as ''
 }
@@ -171,4 +238,5 @@ async function close() {
   if (pool) await pool.end().catch(() => {});
 }
 
-module.exports = { connect, close, api, managerRequest, runController, MANAGER_REQUESTS, getConfig: () => config, getConfigPath: () => configPath };
+module.exports = { connect, close, api, managerRequest, runController, pause, resume, isOnline, MANAGER_REQUESTS,
+  isPaused: () => paused, getConfig: () => config, getConfigPath: () => configPath };

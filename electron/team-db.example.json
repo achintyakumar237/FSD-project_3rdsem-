@@ -1,0 +1,8 @@
+{
+  "host": "ep-example-123456.ap-southeast-1.aws.neon.tech",
+  "port": 5432,
+  "database": "neondb",
+  "user": "rims_app",
+  "password": "(made by make-shared-setup.cjs)",
+  "ssl": true
+}

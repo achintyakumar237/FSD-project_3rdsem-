@@ -1,5 +1,5 @@
 // Desktop wrapper: opens the built web page (dist/index.html) and connects it to PostgreSQL.
-const { app, BrowserWindow, Menu, ipcMain, dialog, shell, safeStorage, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell, safeStorage, nativeTheme, powerMonitor } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const db = require('./db.cjs');
@@ -55,6 +55,7 @@ function createWindow() {
     width: 1280,
     height: 820,
     title: `Restaurant IMS ${app.getVersion()}`,
+    icon: path.join(__dirname, '..', 'dist', 'icon.png'),
     // Matches the app's light/dark background so the window doesn't flash white in dark mode
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1f1f1f' : '#fafafa',
     webPreferences: { preload: path.join(__dirname, 'preload.cjs') },
@@ -150,8 +151,15 @@ ipcMain.on('rims:remembered-login:report-error', (event, message) => {
 });
 
 function friendlyError(err) {
-  if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', '57P01'].includes(err.code)) {
-    return 'Lost connection to the database. Check that PostgreSQL is running.';
+  if (['ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', '57P01'].includes(err.code) || /timeout/i.test(err.message || '')) {
+    return db.isOnline()
+      ? 'Could not reach the online database. Check your internet connection and try again. ' +
+        'Some college or office Wi-Fi blocks database connections; if this keeps happening there, try a mobile hotspot.'
+      : 'Lost connection to the database. Check that PostgreSQL is running.';
+  }
+  if (/CERT|SELF_SIGNED|SIGNATURE|ALTNAME/.test(err.code || '') || /certificate/i.test(err.message || '')) {
+    return 'The online database\'s security certificate could not be verified, so the app did not connect. ' +
+      'Some college or office Wi-Fi inspects traffic and causes this; try another network, such as a mobile hotspot.';
   }
   return err.message || String(err);
 }
@@ -162,7 +170,10 @@ function friendlyError(err) {
 const CONTROLLER_INTERVAL_MS = 5 * 60 * 1000;
 let controllerTimer = null;
 function startController() {
-  const run = () => db.runController().catch((err) => console.error('Inventory controller:', err.message));
+  const run = () => {
+    if (db.isPaused()) return; // nobody is using this PC; the next run after waking catches up
+    db.runController().catch((err) => console.error('Inventory controller:', err.message));
+  };
   run();
   if (!controllerTimer) controllerTimer = setInterval(run, CONTROLLER_INTERVAL_MS);
 }
@@ -173,16 +184,20 @@ async function connectWithPrompt() {
     try {
       await db.connect(app.getPath('userData'), broadcastChange);
       startController();
+      startIdleWatch();
       return true;
     } catch (err) {
+      const shared = db.getConfig() && db.getConfig().shared;
       const { response } = await dialog.showMessageBox({
         type: 'error',
         title: 'Restaurant IMS',
-        message: 'Could not connect to the PostgreSQL database.',
-        detail:
-          `${friendlyError(err)}\n\n` +
-          'Check that PostgreSQL is running, that database/schema.sql has been run, and that ' +
-          'the settings in this file are correct:\n' + db.getConfigPath(),
+        message: shared ? 'Could not connect to the shared team database.' : 'Could not connect to the PostgreSQL database.',
+        detail: shared
+          ? `${friendlyError(err)}\n\nThe shared database is online, so this PC needs an internet connection. ` +
+            'If the problem continues, tell the person who set up the database.'
+          : `${friendlyError(err)}\n\n` +
+            'Check that PostgreSQL is running, that database/schema.sql has been run, and that ' +
+            'the settings in this file are correct:\n' + db.getConfigPath(),
         buttons: ['Retry', 'Open settings file', 'Quit'],
         defaultId: 0,
         cancelId: 2,
@@ -195,6 +210,30 @@ async function connectWithPrompt() {
       }
     }
   }
+}
+
+// ---- pause while nobody is using this PC (online database only) --------------
+// An online database (e.g. Neon's free plan) counts the hours it is awake, and an open
+// connection keeps it awake. After 20 minutes without keyboard or mouse input the app stops
+// listening; the first input afterwards reconnects and refreshes every window.
+const IDLE_PAUSE_SECONDS = 20 * 60;
+let idleTimer = null;
+function startIdleWatch() {
+  if (idleTimer || !db.isOnline()) return;
+  idleTimer = setInterval(() => {
+    const idle = powerMonitor.getSystemIdleTime();
+    if (!db.isPaused() && idle >= IDLE_PAUSE_SECONDS) db.pause();
+    else if (db.isPaused() && idle < 30) wake();
+  }, 15 * 1000);
+  const wakeIfPaused = () => { if (db.isPaused()) wake(); };
+  powerMonitor.on('resume', wakeIfPaused);
+  powerMonitor.on('unlock-screen', wakeIfPaused);
+  app.on('browser-window-focus', wakeIfPaused);
+}
+function wake() {
+  db.resume();
+  db.runController().catch(() => {});
+  broadcastChange();
 }
 
 // "New Window" (Ctrl+N) lets you log in as Receptionist in one window and
@@ -215,4 +254,4 @@ app.whenReady().then(async () => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
-app.on('before-quit', () => { clearInterval(controllerTimer); db.close(); });
+app.on('before-quit', () => { clearInterval(controllerTimer); clearInterval(idleTimer); db.close(); });

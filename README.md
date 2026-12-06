@@ -1,4 +1,4 @@
-# Restaurant IMS 1.9.0
+# Restaurant IMS 1.10.0
 
 Desktop app for a restaurant's inventory and orders, backed by a shared PostgreSQL database.
 
@@ -14,6 +14,7 @@ Version 1.3 keeps the screens of version 1.2 and adds the features from version 
 - **Order lists (1.8.0):** receptionists and kitchen staff see open orders under **All open**, and orders completed in the **last 2 hours** under Completed. Older orders are kept, and only the inventory manager sees them, on the **Orders** tab.
 - **Order drafts (1.9.0):** the order a receptionist is taking is saved automatically, a moment after each change and whenever they leave Take Order. Every saved order appears on the **Drafts** page in the sidebar, with the customer, items, who saved it and when. From there a receptionist can **Continue** a draft (it opens in Take Order) or **Delete** it, search by customer or item, and tick **Only my drafts**. **Start a new order** on Take Order keeps the current one in Drafts. Confirming an order, or emptying it, removes its draft. The quantity label shows the item's unit, e.g. "Quantity (in kg)".
 - **Suppliers (1.8.0):** an optional **Supplier** when restocking, suggested from earlier deliveries and shown on **Batches**.
+- **Team test build (1.10.0):** a Windows installer that connects to one shared online database (Neon's free PostgreSQL), so teammates just install and sign in. See [Sharing with your team](#sharing-with-your-team).
 - **Accessibility (1.8.0):** checked against WCAG 2.2 AA in light and dark mode. See [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 Email (password reset codes and manager sign-in codes) was tried in 1.3–1.4 and **removed in 1.5.0**: sending email reliably needs a paid domain and mail server or an outside email service. Accounts are a staff ID and a password.
@@ -69,6 +70,21 @@ The app checks stock when it starts and every 5 minutes. It moves to the sustain
 
 **Showing the data in pgAdmin:** under `restaurant_ims_demo → Schemas → rims → Views`, right-click a view → **View/Edit Data → All Rows**:
 `demo_food_storage` (every item and its stock), `demo_batches` (every batch with expiry), `demo_users` (every user with their orders and deliveries), `demo_orders`, `demo_sustainability`.
+
+## Sharing with your team
+
+The team build connects every copy of the app to **one shared online database**, so testers see each other's orders live, from any network. Nobody else installs PostgreSQL or pgAdmin.
+
+**For testers:** run **Restaurant IMS Setup 1.10.0.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the installer isn't digitally signed). It installs for your Windows account (no administrator rights) and adds Desktop and Start menu shortcuts. Sign in with a demo account (see the table above) or sign up. The PC needs an internet connection. Uninstall from **Settings → Apps**.
+
+Good to know:
+- Everyone shares the same data. **Reset demo data** rebuilds it for everyone.
+- After 20 minutes without keyboard or mouse input, the app stops listening for changes so the database can sleep (the free plan counts the hours it is awake). Using the PC again reconnects and refreshes. **Close the app when you've finished testing.**
+- Some college or office Wi-Fi blocks database connections (port 5432). If the app can't connect there, try a mobile hotspot.
+
+**For whoever sets it up** (once), see [database/cloud/README.md](database/cloud/README.md): create a free Neon project, generate the setup file and the app's built-in settings, run the file once in pgAdmin, then build the installer.
+
+To use your own database with a team build instead, open **File → Database Settings…** and add `host`, `port`, `database`, `user` and `password`. An empty file means the shared database.
 
 ## Running the app
 
