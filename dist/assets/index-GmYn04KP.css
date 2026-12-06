@@ -64,7 +64,7 @@ nav{display:grid;gap:2px;flex:1;align-content:start}
 .panel.pad{padding:20px}
 .panel-h{display:flex;justify-content:space-between;align-items:center;padding:16px 16px 8px}
 .panel-h h2,.panel-h h3{font-size:16px;line-height:22px;font-weight:600}
-.panel-h a{color:var(--brand-fg);font-weight:400;text-decoration:none}
+.panel-h a{display:inline-flex;align-items:center;min-height:24px;color:var(--brand-fg);font-weight:400;text-decoration:none}
 .panel-h a:hover{text-decoration:underline}
 .tbl-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
@@ -111,7 +111,7 @@ tbody tr:hover{background:var(--hover)}
 .login-art{display:none}
 .login-card{width:min(440px,100%);padding:44px;background:var(--surface);border-radius:var(--radius-l);box-shadow:var(--shadow-16)}
 .login-card::before{content:"Restaurant IMS";display:flex;align-items:center;gap:10px;margin-bottom:20px;color:var(--fg-2);font-size:15px;font-weight:600}
-.login-card h2{font-size:24px;line-height:32px;font-weight:600;margin-bottom:20px}
+.login-card h1,.login-card h2{font-size:24px;line-height:32px;font-weight:600;margin-bottom:20px}
 .demo{margin-top:20px;padding:12px;background:var(--surface-alt);border:1px solid var(--stroke-soft);border-radius:var(--radius);display:grid;gap:6px}
 .demo button{text-align:left;border:1px solid var(--stroke);background:var(--surface);padding:6px 10px;border-radius:var(--radius);cursor:pointer}
 .demo button:hover{background:var(--hover)}
@@ -127,3 +127,6 @@ tbody tr:hover{background:var(--hover)}
 .drafts-list li.is-current{background:var(--brand-tint);margin:0 -8px;padding:8px}
 .drafts-list .acts{flex:none;align-items:center}
 .toolbar small{flex-basis:100%}
+/* Accessibility: visible focus on checkboxes; narrow windows (400% zoom) don't scroll sideways */
+input[type=checkbox]:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+@media (max-width:860px){.shell{grid-template-columns:minmax(0,1fr)}.sidebar,nav,.main,.panel{min-width:0}.nav{flex:none}.page-head{flex-wrap:wrap}}

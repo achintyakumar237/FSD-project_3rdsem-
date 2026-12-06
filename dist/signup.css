@@ -210,3 +210,6 @@
     padding: 20px;
   }
 }
+
+.login-card .remember-password-option { min-height: 24px; }
+.login-card .remember-password-option input:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
