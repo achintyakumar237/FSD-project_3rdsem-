@@ -11,13 +11,9 @@ const DEFAULTS = {
   database: 'restaurant_ims',
   user: 'rims_app',
   password: 'change_me_rims',
-  // Email for password-reset and sign-in codes. See README ("Email").
-  smtp: { host: '', port: 465, secure: true, user: '', pass: '', from: '' },
-  // Demo only: with no email set up, show codes in a pop-up instead of emailing them.
-  showCodesWithoutEmail: false,
-  // Set by "Connect Gmail" in the app (token encrypted with Windows secure storage)
-  gmail: { email: '', refreshTokenEncrypted: '' },
 };
+// Email settings from versions 1.3-1.4. Email was removed in 1.5, so they are cleared from the file.
+const OLD_EMAIL_SETTINGS = ['smtp', 'showCodesWithoutEmail', 'gmail', 'google'];
 
 let pool = null;
 let listener = null;
@@ -47,30 +43,17 @@ function loadConfig(dir) {
     database: process.env.RIMS_DB_NAME || savedConfig.database || DEFAULTS.database,
     user: process.env.RIMS_DB_USER || savedConfig.user || DEFAULTS.user,
     password: process.env.RIMS_DB_PASSWORD || savedConfig.password || DEFAULTS.password,
-    smtp: { ...DEFAULTS.smtp, ...(savedConfig.smtp || {}) },
-    showCodesWithoutEmail: Boolean(savedConfig.showCodesWithoutEmail),
-    gmail: { ...DEFAULTS.gmail, ...(savedConfig.gmail || {}) },
-    google: savedConfig.google || {},
   };
-  // Add settings that are new in this version to the file, keeping the user's values
-  if (!savedConfig.smtp || savedConfig.showCodesWithoutEmail === undefined) {
+  OLD_EMAIL_SETTINGS.forEach((key) => { delete config[key]; });
+  if (OLD_EMAIL_SETTINGS.some((key) => key in savedConfig)) {
+    const cleaned = { ...savedConfig };
+    OLD_EMAIL_SETTINGS.forEach((key) => { delete cleaned[key]; });
     try {
-      fs.writeFileSync(configPath, JSON.stringify({ ...savedConfig, smtp: config.smtp, showCodesWithoutEmail: config.showCodesWithoutEmail }, null, 2));
-    } catch { /* read-only settings file: keep going with defaults */ }
+      fs.writeFileSync(configPath, JSON.stringify(cleaned, null, 2));
+    } catch { /* read-only settings file: keep going */ }
   }
   return config;
 }
-
-// Saves one part of the settings ("smtp" or "gmail") into db-config.json, keeping the rest
-function saveConfigPart(key, value) {
-  let saved = {};
-  try { saved = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, '')); } catch { /* rewrite */ }
-  saved[key] = value;
-  fs.writeFileSync(configPath, JSON.stringify(saved, null, 2));
-  config[key] = { ...DEFAULTS[key], ...value };
-  return config[key];
-}
-const saveSmtp = (smtp) => saveConfigPart('smtp', smtp);
 
 function connectionSettings() {
   const { host, port, database, user, password } = config;
@@ -122,13 +105,8 @@ async function one(sql, params) {
 
 const api = {
   login: (id, password) => one('SELECT rims.api_login($1, $2) AS r', [id, password]),
-  signup: (id, name, role, password, email) =>
-    one('SELECT rims.api_signup($1, $2, $3, $4, $5) AS r', [id, name, role, password, email]),
-  verifyLoginCode: (challengeId, code) =>
-    one('SELECT rims.api_verify_login_code($1, $2) AS r', [challengeId, code]),
-  requestPasswordReset: (login) => one('SELECT rims.api_request_password_reset($1) AS r', [login]),
-  resetPassword: (login, code, password) =>
-    one('SELECT rims.api_reset_password($1, $2, $3) AS r', [login, code, password]),
+  signup: (id, name, role, password) =>
+    one('SELECT rims.api_signup($1, $2, $3, $4) AS r', [id, name, role, password]),
   inventoryManagerSnapshot: (staffId) =>
     one('SELECT rims.api_inventory_manager_snapshot($1) AS r', [staffId]),
   updateInventory: (staffId, itemId, quantity) =>
@@ -146,7 +124,6 @@ const api = {
 const MANAGER_REQUESTS = {
   staffList: { fn: 'api_staff_list', args: [] },
   setStaffStatus: { fn: 'api_set_staff_status', args: ['staffId', 'status'] },
-  setStaffEmail: { fn: 'api_set_staff_email', args: ['staffId', 'email'] },
   stockDetail: { fn: 'api_stock_detail', args: [] },
   restock: { fn: 'api_restock', args: ['itemId', 'quantity', 'receivedOn', 'expiresOn'],
     casts: { 2: '::int', 3: '::date', 4: '::date' } },
@@ -186,4 +163,4 @@ async function close() {
   if (pool) await pool.end().catch(() => {});
 }
 
-module.exports = { connect, close, api, managerRequest, runController, saveSmtp, saveConfigPart, MANAGER_REQUESTS, getConfig: () => config, getConfigPath: () => configPath };
+module.exports = { connect, close, api, managerRequest, runController, MANAGER_REQUESTS, getConfig: () => config, getConfigPath: () => configPath };

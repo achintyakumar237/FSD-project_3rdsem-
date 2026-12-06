@@ -4,7 +4,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 let sessionUser = null;
 let rememberPassword = false;
-let twoStepHandler = null; // set by dist/two-step.js: asks the person for the emailed code
 
 // Always start at the login screen. The React screens keep the last login in
 // localStorage, but sessionUser above starts empty on every launch or reload,
@@ -36,32 +35,7 @@ contextBridge.exposeInMainWorld('rims', {
   call: (name, args) => ipcRenderer.sendSync('rims:call', name, args),
   login: async (id, password) => {
     sessionUser = null;
-    let result = await invoke('rims:login', id, password);
-    // Inventory manager: ask for the emailed code before finishing the login.
-    let lastError = '';
-    while (result && result.twoFactor) {
-      if (!twoStepHandler) throw new Error('The sign-in code screen did not load. Restart the app.');
-      const answer = await twoStepHandler({ email: result.twoFactor.email, demoCode: result.twoFactor.demoCode, error: lastError });
-      if (!answer) {
-        ipcRenderer.send('rims:login:cancel');
-        throw new Error('Sign-in cancelled.');
-      }
-      if (answer === 'resend') {
-        lastError = '';
-        result = await invoke('rims:login', id, password);
-        continue;
-      }
-      try {
-        result = await invoke('rims:login:verify', String(answer));
-        lastError = '';
-      } catch (error) {
-        lastError = error.message;
-        if (/expired|Too many/.test(lastError)) {
-          ipcRenderer.send('rims:login:cancel');
-          throw error;
-        }
-      }
-    }
+    const result = await invoke('rims:login', id, password);
     sessionUser = result;
     if (sessionUser) {
       try {
@@ -79,18 +53,8 @@ contextBridge.exposeInMainWorld('rims', {
       ? { ...sessionUser, role: 'kitchen' }
       : sessionUser;
   },
-  // dist/two-step.js registers the dialog that collects the emailed code.
-  // handler({ email, error }) resolves to the code, 'resend', or null to cancel.
-  onTwoStepCode: (handler) => { twoStepHandler = handler; },
   // Inventory manager requests (see MANAGER_REQUESTS in electron/db.cjs)
   manager: (name, args) => invoke('rims:manager', name, args),
-  emailSettings: {
-    get: () => invoke('rims:email-settings:get'),
-    save: (form) => invoke('rims:email-settings:save', form),
-    test: (form) => invoke('rims:email-settings:test', form),
-    connectGmail: () => invoke('rims:gmail:connect'),
-    disconnectGmail: () => invoke('rims:gmail:disconnect'),
-  },
   getRememberedLogin: () => invoke('rims:remembered-login:get'),
   setRememberPassword: async (enabled) => {
     rememberPassword = Boolean(enabled);
@@ -112,8 +76,6 @@ contextBridge.exposeInMainWorld('rims', {
   },
   getSessionUser: () => sessionUser,
   signup: (staff) => invoke('rims:signup', staff),
-  requestPasswordReset: (login) => invoke('rims:password-reset:request', { login }),
-  resetPassword: (details) => invoke('rims:password-reset:confirm', details),
   inventoryManagerSnapshot: (staffId) =>
     invoke('rims:inventory-manager:snapshot', staffId),
   updateInventory: (staff) => invoke('rims:inventory-manager:update', staff),
