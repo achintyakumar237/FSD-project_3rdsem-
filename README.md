@@ -1,4 +1,4 @@
-# Restaurant IMS 1.5.0
+# Restaurant IMS 1.6.0
 
 Desktop app for a restaurant's inventory and orders, backed by a shared PostgreSQL database.
 
@@ -6,7 +6,7 @@ Version 1.3 keeps the screens of version 1.2 and adds the features from version 
 
 - **Sign up with a staff ID and password.** Staff IDs are unique (REC002 and rec002 count as the same).
 - **More than one inventory manager.** Every account, managers included, can sign in as soon as it signs up. (Manager approval was removed in 1.4.0 and will come back in a better form later.)
-- **Staff accounts tab:** see every account, and disable or re-enable it.
+- **Staff accounts tab:** every account with when it last signed in; **Reset password** for anyone who forgets theirs (the manager sees the new password once); disable or re-enable accounts.
 - **Batches with expiry dates.** Each delivery is a batch. Orders use the batch that expires first.
 - **Items & restock tab:** add, edit and remove items; record deliveries.
 - **Sustainability section** and an **automatic inventory controller** (see below), plus **Close the day**.
@@ -42,7 +42,7 @@ The app checks stock when it starts and every 5 minutes. It moves to the sustain
 ### Option A: the ready-made exe (no Node.js needed)
 
 1. Set up or upgrade the database (below).
-2. Double-click **Restaurant IMS 1.5.0 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
+2. Double-click **Restaurant IMS 1.6.0 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
 3. Click **Sign Up** and create the inventory manager account (staff ID, name, role, password).
 
 ### Option B: from source
@@ -75,8 +75,12 @@ Run these files in order in the Query Tool, instead of `schema.sql`:
 6. `database/migrations/008_reports.sql`
 7. `database/migrations/009_remove_manager_approval.sql`
 8. `database/migrations/010_remove_email.sql`
+9. `database/migrations/011_manager_password_reset.sql`
 
-Already on 1.3.x? Run `009` and then `010`. On 1.4.0? Run only `010_remove_email.sql`. It keeps every account and password, and deletes stored email addresses.
+Already on a newer version? Start from the first file you haven't run: 1.3.x → `009`, 1.4.0 → `010`, 1.5.0 → `011`. They keep every account and password (010 deletes stored email addresses).
+
+### Erasing the accounts you created
+`database/tools/erase_created_accounts.sql` deletes every account except the demo ones (REC001 and KIT001), so you can create accounts from scratch. Items, stock, orders, reports and sustainability data are kept. Close the app, open the file in pgAdmin's Query Tool and press F5. It can't be undone.
 
 Each file runs as one transaction: if one fails, nothing in it is applied, and you can fix the problem and run it again.
 
@@ -88,10 +92,12 @@ After upgrading:
 
 ## Forgotten passwords
 
-There is no "Forgot password" in this version. To set a new password for someone, run this in pgAdmin's Query Tool (replace the ID and the password):
+An inventory manager opens **Staff accounts**, clicks **Reset password** next to the person, and gives them the new password (a suggestion is filled in). Passwords are stored one-way, so they can't be looked up, only replaced.
+
+If the only inventory manager forgets their own password, set a new one in pgAdmin's Query Tool (replace the ID and the password):
 
 ```sql
-UPDATE rims.staff SET password_hash = crypt('new-password-here', gen_salt('bf')) WHERE staff_id = 'KIT001';
+UPDATE rims.staff SET password_hash = crypt('new-password-here', gen_salt('bf')) WHERE staff_id = 'INV001';
 ```
 
 ## Project layout

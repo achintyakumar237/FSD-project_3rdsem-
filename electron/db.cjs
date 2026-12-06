@@ -124,6 +124,7 @@ const api = {
 const MANAGER_REQUESTS = {
   staffList: { fn: 'api_staff_list', args: [] },
   setStaffStatus: { fn: 'api_set_staff_status', args: ['staffId', 'status'] },
+  resetStaffPassword: { fn: 'api_reset_staff_password', args: ['staffId', 'password'] },
   stockDetail: { fn: 'api_stock_detail', args: [] },
   restock: { fn: 'api_restock', args: ['itemId', 'quantity', 'receivedOn', 'expiresOn'],
     casts: { 2: '::int', 3: '::date', 4: '::date' } },

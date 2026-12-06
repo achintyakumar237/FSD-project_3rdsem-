@@ -152,7 +152,7 @@
           <div class="im-section-heading">
             <div><p class="im-eyebrow">ACCESS</p><h2 id="im-staff-title">Staff accounts</h2></div>
           </div>
-          <p class="im-usage-note">Every account works as soon as it signs up. A disabled account can't sign in until it is enabled again.</p>
+          <p class="im-usage-note">Every account works as soon as it signs up. If someone forgets their password, use Reset password and give them the new one. Passwords can't be looked up, only replaced. A disabled account can't sign in until it is enabled again.</p>
           <div class="im-staff-list"></div>
         </section>
         </div>
@@ -210,7 +210,7 @@
     batches: ['Batches', 'Each delivery is a batch with its own expiry date.'],
     reports: ['Reports', 'End-of-day stock movements and the weekly sustainability summary.'],
     sustainability: ['Sustainability', 'Waste and surplus, ready for charity, fertilizer or recycling.'],
-    staff: ['Staff accounts', 'See every account, and disable or re-enable them.'],
+    staff: ['Staff accounts', 'Every account, when it last signed in, password resets, and disabling accounts.'],
   };
 
   function showTab(name) {
@@ -240,13 +240,42 @@
     }
   }
 
+  // A readable temporary password: two words-ish chunks and digits, e.g. "kite-mango-4821"
+  function suggestPassword() {
+    const words = ['apple', 'basil', 'cedar', 'delta', 'ember', 'fig', 'ginger', 'harbor', 'iris', 'juniper',
+      'kite', 'lemon', 'maple', 'nutmeg', 'olive', 'pepper', 'quartz', 'river', 'saffron', 'tulip'];
+    const pick = () => words[window.crypto.getRandomValues(new Uint32Array(1))[0] % words.length];
+    const digits = String(window.crypto.getRandomValues(new Uint32Array(1))[0] % 9000 + 1000);
+    return `${pick()}-${pick()}-${digits}`;
+  }
+
+  function openResetPasswordForm(member) {
+    openForm({
+      title: `Reset password for ${member.name}`,
+      submitLabel: 'Set new password',
+      fields: [
+        { name: 'password', label: 'New password (at least 8 characters)', value: suggestPassword(), required: true,
+          hint: `Suggested for you. You can type your own. Give it to ${member.name} (${member.id}); their old password stops working.` },
+      ],
+      onSubmit: async (v) => {
+        if (!v.password || v.password.length < 8) throw new Error('Password must be at least 8 characters');
+        await window.rims.manager('resetStaffPassword', { staffId: member.id, password: v.password });
+        return member.id === currentUserId
+          ? `Your password is now ${v.password}. Use it the next time you sign in; it won't be shown again.`
+          : `New password for ${member.name} (${member.id}): ${v.password}. Give it to them; it won't be shown again.`;
+      },
+    });
+  }
+
+  let currentUserId = null;
   function renderStaff(staff, user) {
+    currentUserId = user.id;
     const container = app.querySelector('.im-staff-list');
     container.replaceChildren();
 
     const table = document.createElement('table');
     table.className = 'im-usage-table im-staff-table';
-    table.innerHTML = '<thead><tr><th scope="col">Name</th><th scope="col">Staff ID</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col"><span class="im-visually-hidden">Actions</span></th></tr></thead>';
+    table.innerHTML = '<thead><tr><th scope="col">Name</th><th scope="col">Staff ID</th><th scope="col">Role</th><th scope="col">Last signed in</th><th scope="col">Status</th><th scope="col"><span class="im-visually-hidden">Actions</span></th></tr></thead>';
     const body = document.createElement('tbody');
     staff.forEach((member) => {
       const row = document.createElement('tr');
@@ -261,11 +290,16 @@
           () => window.rims.manager('setStaffStatus', { staffId: member.id, status }), message));
         actions.append(b);
       };
-      if (member.id === user.id) actions.append(node('span', 'im-muted', 'You'));
+      const reset = node('button', 'im-small-button', 'Reset password');
+      reset.type = 'button';
+      reset.addEventListener('click', () => openResetPasswordForm(member));
+      actions.append(reset);
+      if (member.id === user.id) actions.append(node('span', 'im-muted im-you', 'You'));
       else if (member.status === 'active') button('Disable', 'disabled', `${member.name} disabled.`, true);
       else button('Enable', 'active', `${member.name} enabled.`);
 
       row.append(node('td', '', member.name), node('td', '', member.id), node('td', '', ROLE_LABELS[member.role] || member.role),
+        node('td', member.lastLoginAt ? '' : 'im-muted', member.lastLoginAt ? formatDateTime(member.lastLoginAt) : 'Never'),
         statusCell, actions);
       body.append(row);
     });
