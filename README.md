@@ -1,4 +1,4 @@
-# Restaurant IMS 1.7.0
+# Restaurant IMS 1.8.0
 
 Desktop app for a restaurant's inventory and orders, backed by a shared PostgreSQL database.
 
@@ -11,6 +11,10 @@ Version 1.3 keeps the screens of version 1.2 and adds the features from version 
 - **Items & restock tab:** add, edit and remove items; record deliveries.
 - **Sustainability section** and an **automatic inventory controller** (see below), plus **Close the day**.
 - **Reports:** an end-of-day inventory report and a weekly sustainability report, both printable.
+- **Order lists (1.8.0):** receptionists and kitchen staff see open orders under **All open**, and orders completed in the **last 2 hours** under Completed. Older orders are kept, and only the inventory manager sees them, on the **Orders** tab.
+- **Order drafts (1.8.0):** the order being taken stays put while the receptionist checks other pages. **Save as draft** keeps it for later; **Saved drafts** (shared by everyone at the counter) has Continue and Delete. The quantity label shows the item's unit, e.g. "Quantity (in kg)".
+- **Suppliers (1.8.0):** an optional **Supplier** when restocking, suggested from earlier deliveries and shown on **Batches**.
+- **Accessibility (1.8.0):** checked against WCAG 2.2 AA in light and dark mode. See [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 Email (password reset codes and manager sign-in codes) was tried in 1.3–1.4 and **removed in 1.5.0**: sending email reliably needs a paid domain and mail server or an outside email service. Accounts are a staff ID and a password.
 
@@ -71,7 +75,7 @@ The app checks stock when it starts and every 5 minutes. It moves to the sustain
 ### Option A: the ready-made exe (no Node.js needed)
 
 1. Set up or upgrade the database (below).
-2. Double-click **Restaurant IMS 1.7.0 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
+2. Double-click **Restaurant IMS 1.8.0 Portable.exe**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway** (the file isn't digitally signed).
 3. Click **Sign Up** and create the inventory manager account (staff ID, name, role, password).
 
 ### Option B: from source
@@ -105,8 +109,9 @@ Run these files in order in the Query Tool, instead of `schema.sql`:
 7. `database/migrations/009_remove_manager_approval.sql`
 8. `database/migrations/010_remove_email.sql`
 9. `database/migrations/011_manager_password_reset.sql`
+10. `database/migrations/012_orders_drafts_suppliers.sql`
 
-Already on a newer version? Start from the first file you haven't run: 1.3.x → `009`, 1.4.0 → `010`, 1.5.0 → `011`. They keep every account and password (010 deletes stored email addresses).
+Already on a newer version? Start from the first file you haven't run: 1.3.x → `009`, 1.4.0 → `010`, 1.5.0 → `011`, 1.6.0 or 1.7.0 → `012`. They keep every account and password (010 deletes stored email addresses).
 
 ### Erasing the accounts you created
 `database/tools/erase_created_accounts.sql` deletes every account except the demo ones (REC001 and KIT001), so you can create accounts from scratch. Items, stock, orders, reports and sustainability data are kept. Close the app, open the file in pgAdmin's Query Tool and press F5. It can't be undone.
